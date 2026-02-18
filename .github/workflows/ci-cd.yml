@@ -1,0 +1,276 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/user-service
+
+jobs:
+  # =============================================================================
+  # Code Quality & Security
+  # =============================================================================
+  code-quality:
+    name: Code Quality & Security Checks
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      
+      - name: Install dependencies
+        run: |
+          cd microservice
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      
+      - name: Run linters
+        run: |
+          cd microservice
+          flake8 app/ --max-line-length=100 --count --statistics
+          pylint app/ --max-line-length=100 || true
+      
+      - name: Check code formatting
+        run: |
+          cd microservice
+          black --check app/ tests/
+          isort --check-only app/ tests/
+      
+      - name: Run security checks
+        run: |
+          cd microservice
+          bandit -r app/ -f json -o bandit-report.json || true
+          safety check --json || true
+      
+      - name: Upload security reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-reports
+          path: microservice/bandit-report.json
+
+  # =============================================================================
+  # Unit Tests
+  # =============================================================================
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      
+      - name: Install dependencies
+        run: |
+          cd microservice
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      
+      - name: Run tests with coverage
+        run: |
+          cd microservice
+          pytest tests/ -v --cov=app --cov-report=xml --cov-report=html --cov-report=term
+      
+      - name: Upload coverage reports
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          file: ./microservice/coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+      
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-coverage
+          path: microservice/htmlcov/
+
+  # =============================================================================
+  # Build Docker Image
+  # =============================================================================
+  build:
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    needs: [code-quality, test]
+    
+    permissions:
+      contents: read
+      packages: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Log in to Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+      
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./microservice
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+  # =============================================================================
+  # Helm Chart Validation
+  # =============================================================================
+  validate-helm:
+    name: Validate Helm Charts
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.13.0'
+      
+      - name: Lint Helm charts
+        run: |
+          helm lint helm/user-service
+          helm lint helm/kong
+      
+      - name: Template Helm charts
+        run: |
+          helm template user-service helm/user-service \
+            --set secrets.jwtSecretKey=test-secret \
+            --debug
+          helm template kong helm/kong --debug
+
+  # =============================================================================
+  # Deploy to Development (Optional)
+  # =============================================================================
+  deploy-dev:
+    name: Deploy to Development
+    runs-on: ubuntu-latest
+    needs: [build, validate-helm]
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    environment:
+      name: development
+      url: https://dev-api.example.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure kubectl
+        uses: azure/k8s-set-context@v4
+        with:
+          method: kubeconfig
+          kubeconfig: ${{ secrets.KUBE_CONFIG_DEV }}
+      
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install user-service ./helm/user-service \
+            --namespace api-platform-dev \
+            --create-namespace \
+            --set image.tag=${{ github.sha }} \
+            --set secrets.existingSecret=user-service-secret \
+            --wait \
+            --timeout 5m
+
+  # =============================================================================
+  # Deploy to Production (On Release)
+  # =============================================================================
+  deploy-prod:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, validate-helm]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+      url: https://api.example.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure kubectl
+        uses: azure/k8s-set-context@v4
+        with:
+          method: kubeconfig
+          kubeconfig: ${{ secrets.KUBE_CONFIG_PROD }}
+      
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install user-service ./helm/user-service \
+            --namespace api-platform \
+            --create-namespace \
+            --set image.tag=${{ github.sha }} \
+            --set secrets.existingSecret=user-service-secret \
+            --set replicaCount=3 \
+            --set autoscaling.enabled=true \
+            --wait \
+            --timeout 10m
+      
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/user-service -n api-platform
+          kubectl get pods -n api-platform -l app.kubernetes.io/name=user-service
+
+  # =============================================================================
+  # Notification (Optional)
+  # =============================================================================
+  notify:
+    name: Send Notifications
+    runs-on: ubuntu-latest
+    needs: [deploy-prod]
+    if: always()
+    
+    steps:
+      - name: Notify on success
+        if: needs.deploy-prod.result == 'success'
+        run: |
+          echo "Deployment successful!"
+          # Add your notification logic here (Slack, email, etc.)
+      
+      - name: Notify on failure
+        if: needs.deploy-prod.result == 'failure'
+        run: |
+          echo "Deployment failed!"
+          # Add your notification logic here
