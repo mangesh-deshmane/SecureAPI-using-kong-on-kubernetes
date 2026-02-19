@@ -1,0 +1,222 @@
+---
+# =============================================================================
+# Kong Plugins - Kubernetes CRDs
+# =============================================================================
+# These KongPlugin resources configure Kong Gateway functionality:
+# - Rate Limiting (10 requests/minute per IP)
+# - IP Restriction (Whitelisting)
+# - JWT Authentication (for protected routes)
+# - CORS (Cross-Origin Resource Sharing)
+# - Request/Response Transformers
+
+# -----------------------------------------------------------------------------
+# Rate Limiting Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: rate-limiting
+  namespace: api-platform
+plugin: rate-limiting
+config:
+  minute: 10
+  policy: local
+  limit_by: ip
+  hide_client_headers: false
+
+---
+# -----------------------------------------------------------------------------
+# IP Restriction Plugin (Global Whitelisting)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: ip-restriction
+  namespace: api-platform
+plugin: ip-restriction
+config:
+  allow:
+    - 127.0.0.1           # Localhost
+    - 10.0.0.0/8          # Kubernetes pods
+    - 172.16.0.0/12       # Docker networks
+    - 192.168.0.0/16      # Local networks
+    - ::1                 # IPv6 localhost
+  status: 403
+  message: "Your IP address is not allowed to access this API"
+
+---
+# -----------------------------------------------------------------------------
+# JWT Authentication Plugin (For Protected Routes)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: jwt-auth
+  namespace: api-platform
+plugin: jwt
+config:
+  uri_param_names:
+    - jwt
+  cookie_names:
+    - jwt
+  header_names:
+    - authorization
+  claims_to_verify:
+    - exp
+  key_claim_name: iss
+  secret_is_base64: false
+  run_on_preflight: true
+
+---
+# -----------------------------------------------------------------------------
+# CORS Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: cors
+  namespace: api-platform
+plugin: cors
+config:
+  origins:
+    - "*"
+  methods:
+    - GET
+    - POST
+    - PUT
+    - PATCH
+    - DELETE
+    - OPTIONS
+  headers:
+    - Accept
+    - Accept-Version
+    - Content-Length
+    - Content-Type
+    - Date
+    - Authorization
+  exposed_headers:
+    - X-Auth-Token
+    - X-Request-Id
+  credentials: true
+  max_age: 3600
+  preflight_continue: false
+
+---
+# -----------------------------------------------------------------------------
+# Request Transformer Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-transformer
+  namespace: api-platform
+plugin: request-transformer
+config:
+  add:
+    headers:
+      - X-Kong-Gateway:true
+      - X-Forwarded-Proto:http
+
+---
+# -----------------------------------------------------------------------------
+# Response Transformer Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: response-transformer
+  namespace: api-platform
+plugin: response-transformer
+config:
+  add:
+    headers:
+      - X-Kong-Response:true
+      - X-Powered-By:Kong-Gateway
+      - X-API-Version:1.0.0
+
+---
+# -----------------------------------------------------------------------------
+# Correlation ID Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: correlation-id
+  namespace: api-platform
+plugin: correlation-id
+config:
+  header_name: X-Request-Id
+  generator: uuid
+  echo_downstream: true
+
+---
+# -----------------------------------------------------------------------------
+# Request Size Limiting Plugin (Global)
+# -----------------------------------------------------------------------------
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-size-limiting
+  namespace: api-platform
+plugin: request-size-limiting
+config:
+  allowed_payload_size: 10  # 10 MB max payload
+
+---
+# -----------------------------------------------------------------------------
+# JWT Consumer & Credentials
+# -----------------------------------------------------------------------------
+# Create a Kong Consumer for JWT authentication
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: admin-user
+  namespace: api-platform
+  annotations:
+    kubernetes.io/ingress.class: kong
+    konghq.com/plugins: jwt-auth
+username: admin
+custom_id: admin-001
+
+---
+# JWT Credential for admin user (using Secret)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: admin-jwt-credential
+  namespace: api-platform
+  labels:
+    konghq.com/credential: jwt
+stringData:
+  kongCredType: jwt
+  key: user-service
+  algorithm: HS256
+  secret: your-secret-key-change-in-production
+
+---
+# Additional consumer for user1
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: user1
+  namespace: api-platform
+  annotations:
+    kubernetes.io/ingress.class: kong
+    konghq.com/plugins: jwt-auth
+username: user1
+custom_id: user-001
+
+---
+# JWT Credential for user1 (using Secret)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: user1-jwt-credential
+  namespace: api-platform
+  labels:
+    konghq.com/credential: jwt
+stringData:
+  kongCredType: jwt
+  key: user-service
+  algorithm: HS256
+  secret: your-secret-key-change-in-production

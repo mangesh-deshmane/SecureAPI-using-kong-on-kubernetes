@@ -1,0 +1,320 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kong-declarative-config
+  namespace: api-platform
+  labels:
+    app: kong
+data:
+  kong.yaml: |
+    # =============================================================================
+    # Kong Declarative Configuration (DB-less mode)
+    # =============================================================================
+    #
+    # Key Concept: Kong API Gateway
+    # -----------------------------
+    # Kong is a cloud-native API gateway that sits between clients and your
+    # upstream services. It handles:
+    # - Authentication (JWT, OAuth, API Keys)
+    # - Rate Limiting
+    # - Request/Response transformation
+    # - Load balancing
+    # - Logging and monitoring
+    #
+    # Key Concept: Declarative Configuration (DB-less mode)
+    # ------------------------------------------------------
+    # Kong can run without a database by loading configuration from a YAML file.
+    # Benefits:
+    # - Simpler deployment (no PostgreSQL/Cassandra)
+    # - Configuration as code (version controlled)
+    # - Immutable infrastructure pattern
+    # - Faster startup time
+    #
+    # Structure:
+    # - _format_version: Configuration format version
+    # - services: Upstream services to proxy to
+    # - routes: URL patterns that map to services
+    # - plugins: Functionality like auth, rate limiting, etc.
+    # - consumers: API consumers (for authentication)
+    #
+
+    _format_version: "3.0"
+    _transform: true
+
+    # =============================================================================
+    # Services
+    # =============================================================================
+    # Services represent your upstream APIs/microservices.
+    # Kong proxies requests to these services based on route matching.
+
+    services:
+      # User Service - Main backend microservice
+      - name: user-service
+        # URL of the upstream service (Kubernetes service DNS)
+        url: http://user-service.api-platform.svc.cluster.local:80
+        # Timeouts (in milliseconds)
+        connect_timeout: 60000
+        write_timeout: 60000
+        read_timeout: 60000
+        # Retry configuration
+        retries: 5
+
+        # Routes define how requests are matched and forwarded to this service
+        routes:
+          # Health check route (public, no authentication)
+          - name: user-service-health
+            paths:
+              - /health
+            methods:
+              - GET
+            strip_path: false
+            # No JWT plugin on this route - it's public
+
+          # Login route (public, no authentication required)
+          - name: user-service-login
+            paths:
+              - /login
+            methods:
+              - POST
+            strip_path: false
+
+          # Verify route (public, validates JWT but doesn't require it)
+          - name: user-service-verify
+            paths:
+              - /verify
+            methods:
+              - GET
+              - POST
+            strip_path: false
+
+          # Protected routes (require JWT authentication)
+          - name: user-service-users
+            paths:
+              - /users
+            methods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+            strip_path: false
+            # JWT plugin will be applied to this route
+
+          # Root endpoint (public for API discovery)
+          - name: user-service-root
+            paths:
+              - /
+            methods:
+              - GET
+            strip_path: false
+
+    # =============================================================================
+    # Plugins
+    # =============================================================================
+    # Plugins add functionality to routes and services.
+    # Applied order: Route plugins → Service plugins → Global plugins
+
+    plugins:
+      # ---------------------------------------------------------------------------
+      # Global Rate Limiting
+      # ---------------------------------------------------------------------------
+      # Limits requests to 10 per minute per IP address
+      # Prevents API abuse and DDoS attacks
+      - name: rate-limiting
+        config:
+          minute: 10
+          policy: local
+          limit_by: ip
+          hide_client_headers: false
+
+      # ---------------------------------------------------------------------------
+      # Global IP Restriction (Whitelisting)
+      # ---------------------------------------------------------------------------
+      # Only allows requests from specific IP addresses/ranges
+      # Security layer to restrict access
+      - name: ip-restriction
+        config:
+          allow:
+            - 127.0.0.1           # Localhost
+            - 10.0.0.0/8          # Private network (Class A)
+            - 172.16.0.0/12       # Private network (Class B)
+            - 192.168.0.0/16      # Private network (Class C)
+            - ::1                 # IPv6 localhost
+
+      # ---------------------------------------------------------------------------
+      # JWT Authentication (Route-specific)
+      # ---------------------------------------------------------------------------
+      # Validates JSON Web Tokens for protected endpoints
+      # Applied only to /users route
+      - name: jwt
+        route: user-service-users
+        config:
+          uri_param_names:
+            - jwt
+          cookie_names:
+            - jwt
+          header_names:
+            - authorization
+          claims_to_verify:
+            - exp
+          key_claim_name: iss
+          secret_is_base64: false
+          anonymous: null
+          run_on_preflight: true
+
+      # ---------------------------------------------------------------------------
+      # CORS (Cross-Origin Resource Sharing)
+      # ---------------------------------------------------------------------------
+      # Allows web browsers to make cross-origin requests
+      - name: cors
+        config:
+          origins:
+            - "*"
+          methods:
+            - GET
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+            - OPTIONS
+          headers:
+            - Accept
+            - Accept-Version
+            - Content-Length
+            - Content-MD5
+            - Content-Type
+            - Date
+            - Authorization
+          exposed_headers:
+            - X-Auth-Token
+          credentials: true
+          max_age: 3600
+          preflight_continue: false
+
+      # ---------------------------------------------------------------------------
+      # Request Transformer
+      # ---------------------------------------------------------------------------
+      # Adds custom headers to requests before forwarding to upstream
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - X-Kong-Gateway:true
+              - X-Forwarded-Proto:http
+
+      # ---------------------------------------------------------------------------
+      # Response Transformer
+      # ---------------------------------------------------------------------------
+      # Adds custom headers to responses
+      - name: response-transformer
+        config:
+          add:
+            headers:
+              - X-Kong-Response:true
+              - X-Gateway-Version:1.0.0
+
+      # ---------------------------------------------------------------------------
+      # Correlation ID
+      # ---------------------------------------------------------------------------
+      # Adds unique request ID for tracing
+      - name: correlation-id
+        config:
+          header_name: X-Request-Id
+          generator: uuid
+          echo_downstream: true
+
+      # ---------------------------------------------------------------------------
+      # Request Size Limiting
+      # ---------------------------------------------------------------------------
+      # Prevents large payloads (DoS protection)
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 10  # 10 MB
+
+      # ---------------------------------------------------------------------------
+      # Logging (File)
+      # ---------------------------------------------------------------------------
+      # Logs all requests to file for audit trail
+      - name: file-log
+        config:
+          path: /tmp/kong-requests.log
+          reopen: true
+
+    # =============================================================================
+    # Consumers
+    # =============================================================================
+    # Consumers are entities that consume the API (users, applications, etc.)
+    # Required for authentication plugins like JWT, Key Auth, OAuth
+
+    consumers:
+      # Admin consumer (for JWT authentication)
+      - username: admin
+        custom_id: admin-001
+        # JWT credentials
+        jwt_secrets:
+          - key: user-service-jwt-issuer
+            algorithm: HS256
+            secret: your-secret-key-change-in-production
+            # This secret should match JWT_SECRET_KEY in user-service
+
+      # Regular user consumer
+      - username: user1
+        custom_id: user-001
+        jwt_secrets:
+          - key: user-service-jwt-issuer
+            algorithm: HS256
+            secret: your-secret-key-change-in-production
+
+      # Another regular user
+      - username: user2
+        custom_id: user-002
+        jwt_secrets:
+          - key: user-service-jwt-issuer
+            algorithm: HS256
+            secret: your-secret-key-change-in-production
+
+    # =============================================================================
+    # Upstreams (for Load Balancing)
+    # =============================================================================
+    # Upstreams define how Kong load-balances requests across multiple targets
+    # Not needed for this demo (single instance), but shown for reference
+
+    # upstreams:
+    #   - name: user-service-upstream
+    #     algorithm: round-robin
+    #     hash_on: none
+    #     hash_fallback: none
+    #     hash_on_cookie_path: /
+    #     slots: 10000
+    #     healthchecks:
+    #       active:
+    #         type: http
+    #         http_path: /health
+    #         timeout: 1
+    #         concurrency: 10
+    #         healthy:
+    #           interval: 10
+    #           http_statuses: [200, 302]
+    #           successes: 2
+    #         unhealthy:
+    #           interval: 5
+    #           http_statuses: [429, 500, 503]
+    #           tcp_failures: 2
+    #           timeouts: 3
+    #           http_failures: 3
+    #       passive:
+    #         type: http
+    #         healthy:
+    #           http_statuses: [200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304, 305, 306, 307, 308]
+    #           successes: 5
+    #         unhealthy:
+    #           http_statuses: [429, 500, 503]
+    #           tcp_failures: 2
+    #           timeouts: 7
+    #           http_failures: 5
+    #     targets:
+    #       - target: user-service.api-platform.svc.cluster.local:80
+    #         weight: 100
+
+    # =============================================================================
+    # End of Configuration
+    # =============================================================================

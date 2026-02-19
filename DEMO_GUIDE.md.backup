@@ -1,0 +1,1180 @@
+# Demo Guide - Secure API Platform
+
+> **🎯 Complete guide for recording a professional demo of the Secure API Platform**  
+> **Platform**: Windows PowerShell | Docker | JWT Authentication | RESTful APIs
+
+---
+
+## 📋 Table of Contents
+
+1. [Architecture Overview](#-architecture-overview)
+2. [Quick Start - Run the Application](#-quick-start---run-the-application)
+3. [Step-by-Step Demo Script](#-step-by-step-demo-script)
+4. [Use Case Testing Guide](#-use-case-testing-guide)
+5. [Advanced Features Demo](#-advanced-features-demo)
+6. [Recording Tips](#-recording-tips)
+
+---
+
+## 🏗️ Architecture Overview
+
+### System Architecture Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         SECURE API PLATFORM                                  │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+    CLIENT LAYER                    APPLICATION LAYER              DATA LAYER
+    
+┌──────────────┐              ┌────────────────────┐         ┌──────────────┐
+│   Browser    │              │   Flask Backend    │         │   SQLite     │
+│   Postman    │──REST API──▶ │   (User Service)   │────────▶│   Database   │
+│   PowerShell │              │                    │         │              │
+└──────────────┘              │  Port: 5000        │         │  users.db    │
+                              │                    │         │              │
+                              │  ┌──────────────┐  │         │  Tables:     │
+                              │  │ JWT Auth     │  │         │  - users     │
+                              │  │ Middleware   │  │         │  - sessions  │
+                              │  └──────────────┘  │         │              │
+                              │                    │         │  Features:   │
+                              │  Endpoints:        │         │  - Hashed    │
+                              │  ├─ /health       │         │    passwords │
+                              │  ├─ /login        │         │  - Unique    │
+                              │  ├─ /verify       │         │    emails    │
+                              │  └─ /users ⚠️     │         │              │
+                              │                    │         └──────────────┘
+                              └────────────────────┘
+                                       │
+                              ┌────────▼────────┐
+                              │   Logging &     │
+                              │   Metrics       │
+                              │                 │
+                              │  - JSON Logs    │
+                              │  - Prometheus   │
+                              └─────────────────┘
+```
+
+### Architecture Components Explained
+
+| Layer | Component | Technology | Purpose |
+|-------|-----------|------------|---------|
+| **Client** | API Clients | Browser, cURL, PowerShell | Send HTTP requests to API |
+| **Application** | User Service | Flask 3.0.0 + Python 3.11 | RESTful API backend |
+| **Authentication** | JWT Handler | PyJWT library | Stateless token-based auth |
+| **Data** | Database | SQLite 3 | Persist user credentials |
+| **Deployment** | Container | Docker | Isolated runtime environment |
+| **Observability** | Logging | Structured JSON logs | Production-grade monitoring |
+| **Metrics** | Prometheus | /metrics endpoint | Performance monitoring |
+
+### Security Architecture
+
+```
+REQUEST FLOW WITH SECURITY LAYERS:
+
+1️⃣ CLIENT REQUEST
+   │
+   ├─ Public Endpoints (No Auth Required)
+   │  ├── GET  /health  ──────────────────────┐
+   │  ├── POST /login                          │
+   │  └── GET  /verify                         │
+   │                                           │
+   └─ Protected Endpoints (Auth Required)     │
+      └── GET /users                           │
+          │                                    │
+          ▼                                    ▼
+2️⃣ JWT VALIDATION                     DIRECT ACCESS
+   │                                           │
+   ├─ Token Present? ──NO──▶ 401 Unauthorized │
+   │                                           │
+   ├─ Token Valid? ────NO──▶ 401 Invalid Token│
+   │                                           │
+   ├─ Token Expired? ──YES─▶ 401 Token Expired│
+   │                                           │
+   └─ Signature Valid? ─NO─▶ 401 Invalid Sign │
+          │                                    │
+          YES                                  │
+          │                                    │
+          ▼                                    ▼
+3️⃣ BUSINESS LOGIC                      HEALTH CHECK
+   │                                           │
+   ├── Query Database                          │
+   ├── Apply Business Rules                    │
+   └── Generate Response                       │
+          │                                    │
+          ▼                                    ▼
+4️⃣ HTTP RESPONSE                       HTTP RESPONSE
+   └── 200 OK + JSON Data              └── 200 OK + Status
+```
+
+### Key Security Features
+
+| Feature | Implementation | Benefit |
+|---------|---------------|---------|
+| **JWT Tokens** | HS256 algorithm, 24h expiry | Stateless, scalable authentication |
+| **Password Hashing** | bcrypt (cost factor 12) | Protects against rainbow tables |
+| **Input Validation** | Required fields check | Prevents malformed requests |
+| **Error Handling** | Proper HTTP status codes | Clear debugging, no info leakage |
+| **Structured Logging** | JSON format with context | Production observability |
+| **Metrics Export** | Prometheus format | Performance monitoring |
+
+---
+
+## 🚀 Quick Start - Run the Application
+
+### Prerequisites Check
+
+```powershell
+# Verify Docker is installed
+docker --version
+# Expected: Docker version 20.10+ or higher
+
+# Check if port 5000 is available
+Get-NetTCPConnection -LocalPort 5000 -ErrorAction SilentlyContinue
+# Expected: Nothing (port should be free)
+```
+
+### Step 1: Navigate to Project Directory
+
+```powershell
+# Change to the microservice directory
+cd microservice
+
+# Verify files exist
+ls
+# Should see: Dockerfile, requirements.txt, app/ folder
+```
+
+### Step 2: Build Docker Image
+
+```powershell
+# Build the container image
+docker build -t user-service:latest .
+
+# Verify image was created
+docker images | Select-String "user-service"
+# Expected: user-service   latest   <image-id>   <time>   <size>
+```
+
+### Step 3: Run the Container
+
+```powershell
+# Start the container in detached mode
+docker run -d `
+  -p 5000:5000 `
+  -e JWT_SECRET_KEY="demo-secret-key-for-testing" `
+  --name user-service `
+  user-service:latest
+
+# Verify container is running
+docker ps | Select-String "user-service"
+# Expected: STATUS = Up X seconds
+
+# Wait for application to initialize (2-3 seconds)
+Start-Sleep -Seconds 3
+
+# Check logs to ensure startup was successful
+docker logs user-service
+# Expected: Should see gunicorn workers started, database initialized
+```
+
+### Step 4: Verify Application is Ready
+
+```powershell
+# Test the health endpoint
+Invoke-RestMethod http://localhost:5000/health
+
+# Expected output:
+# status      : healthy
+# version     : 1.0.0
+# service     : user-service
+# components  : @{database=}
+```
+
+✅ **Application is now running and ready for demo!**
+
+---
+
+## 🎬 Step-by-Step Demo Script
+
+### Demo Overview
+
+This 5-minute demo showcases:
+- ✅ Authentication system (JWT login)
+- ✅ Security enforcement (protected endpoints)
+- ✅ Attack prevention (invalid tokens, wrong credentials)
+- ✅ Production features (logging, metrics, health checks)
+
+---
+
+### 🎯 DEMO PART 1: Introduction (30 seconds)
+
+**What to say:**
+> "This is a Secure API Platform built with Flask and Docker. It demonstrates production-grade security patterns including JWT authentication, password hashing, and comprehensive API protection. Let me show you how it works."
+
+**What to show:**
+```powershell
+# Show the application is running
+docker ps
+
+# Show the root endpoint (API directory)
+Invoke-RestMethod http://localhost:5000/
+```
+
+**Expected output:**
+```json
+{
+  "service": "user-service",
+  "version": "1.0.0",
+  "endpoints": {
+    "health": "/health",
+    "login": "/login",
+    "users": "/users (requires JWT)",
+    "verify": "/verify"
+  }
+}
+```
+
+---
+
+### 🎯 DEMO PART 2: Health Monitoring (30 seconds)
+
+**What to say:**
+> "First, let's check the application health. This endpoint is used by monitoring systems and load balancers to ensure the service is operational."
+
+**What to show:**
+```powershell
+# Health check endpoint
+Invoke-RestMethod http://localhost:5000/health | ConvertTo-Json
+```
+
+**Expected output:**
+```json
+{
+  "status": "healthy",
+  "version": "1.0.0",
+  "service": "user-service",
+  "components": {
+    "database": {
+      "status": "healthy",
+      "table_count": 2,
+      "database_path": "/app/data/users.db"
+    }
+  }
+}
+```
+
+**What to highlight:**
+- ✅ Database is connected and healthy
+- ✅ No authentication required for health checks
+- ✅ Production-ready monitoring integration
+
+---
+
+### 🎯 DEMO PART 3: User Authentication (1 minute)
+
+**What to say:**
+> "Now let's authenticate a user. The system uses JWT tokens for secure, stateless authentication."
+
+**What to show:**
+```powershell
+# Login with valid credentials
+$loginResponse = Invoke-RestMethod -Uri http://localhost:5000/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"admin","password":"admin123"}'
+
+# Display the response
+$loginResponse | ConvertTo-Json
+```
+
+**Expected output:**
+```json
+{
+  "message": "Login successful",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWI...",
+  "user": {
+    "id": 1,
+    "username": "admin",
+    "email": "admin@example.com"
+  }
+}
+```
+
+**What to highlight:**
+- ✅ JWT token issued successfully
+- ✅ User information returned
+- ✅ Token is used for subsequent requests
+
+```powershell
+# Save the token for later use
+$token = $loginResponse.token
+
+# Show part of the token
+Write-Host "Token received: $($token.Substring(0,50))..." -ForegroundColor Green
+```
+
+---
+
+### 🎯 DEMO PART 4: Accessing Protected Data (1 minute)
+
+**What to say:**
+> "With a valid token, users can access protected resources. Let's retrieve the user directory - a protected endpoint that requires authentication."
+
+**What to show:**
+```powershell
+# Create authorization header
+$headers = @{ Authorization = "Bearer $token" }
+
+# Access protected endpoint
+$users = Invoke-RestMethod -Uri http://localhost:5000/users -Headers $headers
+
+# Display results
+$users | ConvertTo-Json
+```
+
+**Expected output:**
+```json
+{
+  "total": 3,
+  "users": [
+    {"id": 1, "username": "admin", "email": "admin@example.com"},
+    {"id": 2, "username": "user1", "email": "user1@example.com"},
+    {"id": 3, "username": "user2", "email": "user2@example.com"}
+  ]
+}
+```
+
+**What to highlight:**
+- ✅ Token required for access
+- ✅ Server validated the JWT signature
+- ✅ User data retrieved successfully
+
+---
+
+### 🎯 DEMO PART 5: Security Enforcement (1 minute 30 seconds)
+
+**What to say:**
+> "Now let's demonstrate the security features by attempting unauthorized access."
+
+#### Test 1: No Authentication Token
+
+```powershell
+Write-Host "`n=== Test 1: Access without token ===" -ForegroundColor Yellow
+
+try {
+    Invoke-RestMethod http://localhost:5000/users
+} catch {
+    Write-Host "❌ BLOCKED: $($_.Exception.Response.StatusCode)" -ForegroundColor Red
+    Write-Host "   Security working - authentication required!" -ForegroundColor Green
+}
+```
+
+#### Test 2: Invalid Token
+
+```powershell
+Write-Host "`n=== Test 2: Fake/Invalid token ===" -ForegroundColor Yellow
+
+$fakeHeaders = @{ Authorization = "Bearer fake.invalid.token" }
+
+try {
+    Invoke-RestMethod -Uri http://localhost:5000/users -Headers $fakeHeaders
+} catch {
+    Write-Host "❌ BLOCKED: Invalid token detected" -ForegroundColor Red
+    Write-Host "   Security working - fake tokens rejected!" -ForegroundColor Green
+}
+```
+
+#### Test 3: Wrong Password
+
+```powershell
+Write-Host "`n=== Test 3: Wrong password ===" -ForegroundColor Yellow
+
+try {
+    Invoke-RestMethod -Uri http://localhost:5000/login `
+      -Method POST `
+      -ContentType "application/json" `
+      -Body '{"username":"admin","password":"wrongpassword"}'
+} catch {
+    Write-Host "❌ BLOCKED: Invalid credentials" -ForegroundColor Red
+    Write-Host "   Security working - wrong passwords rejected!" -ForegroundColor Green
+}
+```
+
+**What to highlight:**
+- ✅ Unauthenticated requests blocked (401)
+- ✅ Invalid tokens rejected
+- ✅ Wrong passwords fail securely
+
+---
+
+### 🎯 DEMO PART 6: Token Validation (30 seconds)
+
+**What to say:**
+> "Applications can verify token validity before making API calls."
+
+**What to show:**
+```powershell
+# Verify the token
+$verifyResponse = Invoke-RestMethod "http://localhost:5000/verify?token=$token"
+
+$verifyResponse | ConvertTo-Json
+```
+
+**Expected output:**
+```json
+{
+  "valid": true,
+  "payload": {
+    "sub": "1",
+    "username": "admin",
+    "user_id": 1,
+    "iat": 1771490123,
+    "exp": 1771576523,
+    "iss": "user-service"
+  }
+}
+```
+
+**What to highlight:**
+- ✅ Token validation endpoint
+- ✅ Token payload decoded
+- ✅ Expiration time visible
+
+---
+
+### 🎯 DEMO PART 7: Production Features (1 minute)
+
+**What to say:**
+> "This is a production-ready application with comprehensive logging and metrics."
+
+#### Show Structured JSON Logging
+
+```powershell
+Write-Host "`n=== Structured JSON Logging ===" -ForegroundColor Yellow
+
+# Get recent logs
+docker logs user-service --tail 20
+
+# Highlight features
+Write-Host "`n✅ Features:" -ForegroundColor Green
+Write-Host "   - JSON formatted logs"
+Write-Host "   - Request tracking with IDs"
+Write-Host "   - Performance metrics (duration_ms)"
+Write-Host "   - Error tracking"
+```
+
+#### Show Prometheus Metrics
+
+```powershell
+Write-Host "`n=== Prometheus Metrics Endpoint ===" -ForegroundColor Yellow
+
+# Get metrics
+$metrics = Invoke-WebRequest http://localhost:5000/metrics -UseBasicParsing
+
+# Show sample metrics
+$metrics.Content | Select-String -Pattern "http_requests_total|login_attempts" | Select-Object -First 10
+
+Write-Host "`n✅ Metrics available for:" -ForegroundColor Green
+Write-Host "   - HTTP request counts by endpoint"
+Write-Host "   - Login attempt tracking"
+Write-Host "   - Response times"
+Write-Host "   - Error rates"
+```
+
+---
+
+### 🎯 DEMO CONCLUSION (30 seconds)
+
+**What to say:**
+> "This Secure API Platform demonstrates enterprise-grade security with JWT authentication, comprehensive error handling, structured logging, and production-ready metrics - all containerized with Docker for easy deployment."
+
+**Summary slide/text:**
+```
+✅ FEATURES DEMONSTRATED:
+   - JWT Authentication (stateless, scalable)
+   - Protected Endpoints (authorization enforcement)
+   - Security Validation (rejects invalid tokens/credentials)
+   - Health Monitoring (Kubernetes-ready)
+   - Structured Logging (JSON format)
+   - Metrics Export (Prometheus compatible)
+   - Docker Deployment (portable, reproducible)
+```
+
+---
+
+## 🧪 Use Case Testing Guide
+
+### Use Case 1: New User Login Flow
+
+**Scenario**: A new user wants to access the system
+
+**Steps:**
+```powershell
+# 1. User attempts to access data without login (should fail)
+try {
+    Invoke-RestMethod http://localhost:5000/users
+    Write-Host "FAIL: Should have been blocked"
+} catch {
+    Write-Host "✅ PASS: Blocked unauthorized access"
+}
+
+# 2. User logs in with credentials
+$login = Invoke-RestMethod -Uri http://localhost:5000/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"user1","password":"password1"}'
+
+Write-Host "✅ PASS: User logged in successfully"
+Write-Host "   User: $($login.user.username)"
+Write-Host "   Email: $($login.user.email)"
+
+# 3. User accesses protected data with token
+$headers = @{ Authorization = "Bearer $($login.token)" }
+$data = Invoke-RestMethod -Uri http://localhost:5000/users -Headers $headers
+
+Write-Host "✅ PASS: Retrieved $($data.total) users"
+```
+
+**Expected Result**: ✅ All steps pass
+
+---
+
+### Use Case 2: Attack Prevention
+
+**Scenario**: Malicious actor tries to gain unauthorized access
+
+**Attack 1: Brute Force Login**
+```powershell
+Write-Host "`n=== Simulating Brute Force Attack ===" -ForegroundColor Yellow
+
+$passwords = @("password", "123456", "admin", "wrongpass")
+$successCount = 0
+$failCount = 0
+
+foreach ($pwd in $passwords) {
+    try {
+        Invoke-RestMethod -Uri http://localhost:5000/login `
+          -Method POST `
+          -ContentType "application/json" `
+          -Body "{`"username`":`"admin`",`"password`":`"$pwd`"}"
+        $successCount++
+    } catch {
+        $failCount++
+    }
+}
+
+Write-Host "✅ Attack prevented: $failCount failed attempts, $successCount succeeded"
+Write-Host "   (Only valid credentials should succeed)"
+```
+
+**Attack 2: Token Forgery**
+```powershell
+Write-Host "`n=== Simulating Token Forgery ===" -ForegroundColor Yellow
+
+$fakeTokens = @(
+    "Bearer fake.jwt.token",
+    "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.fake.signature",
+    "Bearer " + ("x" * 100)
+)
+
+foreach ($fakeToken in $fakeTokens) {
+    try {
+        $headers = @{ Authorization = $fakeToken }
+        Invoke-RestMethod -Uri http://localhost:5000/users -Headers $headers
+        Write-Host "❌ Security breach! Fake token accepted"
+    } catch {
+        Write-Host "✅ Rejected fake token"
+    }
+}
+```
+
+---
+
+### Use Case 3: Session Management
+
+**Scenario**: User wants to check if their session is still valid
+
+```powershell
+# 1. Login and get token
+$login = Invoke-RestMethod -Uri http://localhost:5000/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"admin","password":"admin123"}'
+
+$token = $login.token
+
+# 2. Verify token is valid
+$verify = Invoke-RestMethod "http://localhost:5000/verify?token=$token"
+
+if ($verify.valid) {
+    Write-Host "✅ Session is active" -ForegroundColor Green
+    
+    # Calculate time until expiration
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $expiresIn = $verify.payload.exp - $now
+    $hours = [Math]::Floor($expiresIn / 3600)
+    $minutes = [Math]::Floor(($expiresIn % 3600) / 60)
+    
+    Write-Host "   Expires in: $hours hours and $minutes minutes"
+    Write-Host "   Username: $($verify.payload.username)"
+} else {
+    Write-Host "❌ Session expired - please login again" -ForegroundColor Red
+}
+```
+
+---
+
+### Use Case 4: API Health Monitoring
+
+**Scenario**: Monitoring system checks application status
+
+```powershell
+# Continuous health check simulation
+Write-Host "`n=== Health Monitoring ===" -ForegroundColor Yellow
+
+for ($i = 1; $i -le 5; $i++) {
+    $timestamp = Get-Date -Format "HH:mm:ss"
+    
+    try {
+        $health = Invoke-RestMethod http://localhost:5000/health
+        
+        if ($health.status -eq "healthy") {
+            Write-Host "[$timestamp] ✅ Service: $($health.status.ToUpper()) | DB: $($health.components.database.status)" -ForegroundColor Green
+        } else {
+            Write-Host "[$timestamp] ⚠️  Service: $($health.status.ToUpper())" -ForegroundColor Yellow
+        }
+    } catch {
+        Write-Host "[$timestamp] ❌ Service: DOWN" -ForegroundColor Red
+    }
+    
+    Start-Sleep -Seconds 2
+}
+```
+
+---
+
+### Use Case 5: Multi-User Access
+
+**Scenario**: Multiple users accessing the system simultaneously
+
+```powershell
+Write-Host "`n=== Multi-User Access Test ===" -ForegroundColor Yellow
+
+$testUsers = @(
+    @{username="admin"; password="admin123"},
+    @{username="user1"; password="password1"},
+    @{username="user2"; password="password2"}
+)
+
+foreach ($user in $testUsers) {
+    # Login each user
+    $body = $user | ConvertTo-Json
+    $login = Invoke-RestMethod -Uri http://localhost:5000/login `
+      -Method POST `
+      -ContentType "application/json" `
+      -Body $body
+    
+    Write-Host "✅ $($user.username) logged in" -ForegroundColor Green
+    
+    # Each user accesses protected data
+    $headers = @{ Authorization = "Bearer $($login.token)" }
+    $data = Invoke-RestMethod -Uri http://localhost:5000/users -Headers $headers
+    
+    Write-Host "   Retrieved $($data.total) users"
+}
+
+Write-Host "`n✅ All $($testUsers.Count) users authenticated successfully"
+```
+
+---
+
+## 🚀 Advanced Features Demo
+
+### Feature 1: Automated Test Suite
+
+**Run all tests automatically:**
+```powershell
+# Navigate to project root
+cd ..
+
+# Run comprehensive test suite
+.\test-api.ps1
+```
+
+**Expected Result:**
+```
+================================
+ API VERIFICATION TESTS
+================================
+
+[Test 1] Root Endpoint
+  SUCCESS - Service: user-service v1.0.0
+
+[Test 2] Health Check
+  SUCCESS - Status: healthy
+  
+... (12 tests total)
+
+================================
+ TEST SUMMARY
+================================
+
+Total Tests:  12
+Passed:       12
+Failed:       0
+Pass Rate:    100%
+
+All tests passed! Application is working perfectly!
+```
+
+---
+
+### Feature 2: Interactive Demo Scenarios
+
+**Run user-journey based demonstrations:**
+```powershell
+# Interactive demo with 7 real-world scenarios
+.\demo-scenarios.ps1
+```
+
+**Scenarios covered:**
+1. ✅ Unauthorized access attempt (BLOCKED)
+2. ✅ User login (SUCCESS)
+3. ✅ Accessing protected data (SUCCESS)
+4. ✅ Hacker with fake token (BLOCKED)
+5. ✅ Wrong password attempt (BLOCKED)
+6. ✅ Token verification (SUCCESS)
+7. ✅ System health monitoring (SUCCESS)
+
+---
+
+### Feature 3: Performance Metrics
+
+**View application metrics:**
+```powershell
+# Get Prometheus metrics
+$metrics = Invoke-WebRequest http://localhost:5000/metrics -UseBasicParsing
+
+# Parse and display key metrics
+Write-Host "`n=== Application Metrics ===" -ForegroundColor Cyan
+
+# HTTP requests by endpoint
+Write-Host "`nHTTP Requests by Endpoint:" -ForegroundColor Yellow
+$metrics.Content | Select-String "http_requests_total" | ForEach-Object {
+    Write-Host "  $_"
+}
+
+# Login attempts
+Write-Host "`nLogin Attempts:" -ForegroundColor Yellow
+$metrics.Content | Select-String "login_attempts_total"
+
+# Request duration
+Write-Host "`nRequest Duration:" -ForegroundColor Yellow
+$metrics.Content | Select-String "http_request_duration_seconds" | Select-Object -First 5
+```
+
+---
+
+###
+for i in {1..15}; do
+  curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:$KONG_PORT/health
+done
+```
+
+**Expected Result**: 
+- First 10 requests: `200 OK`
+- Remaining requests: `429 Too Many Requests`
+
+**Configuration** (in `kong.yaml`):
+```yaml
+plugins:
+  - name: rate-limiting
+    config:
+      minute: 10
+      policy: local
+      limit_by: ip
+```
+
+**Business Benefit**:
+- ✅ DDoS mitigation
+- ✅ Fair usage enforcement
+- ✅ Cost control (API usage)
+- ✅ Prevents brute force attacks
+
+---
+
+### Test Scenario 7: Authentication Bypass
+
+**Purpose**: Verify that certain endpoints don't require authentication.
+
+**Why It Matters**:
+- Health checks must be accessible for monitoring
+- Login endpoint must be public for users to authenticate
+- Some endpoints are intentionally public
+
+**Bypass Endpoints**:
+| Endpoint | Reason for Bypass |
+|----------|-------------------|
+| `/health` | Kubernetes readiness probes |
+| `/login` | Users need to authenticate |
+| `/verify` | Token validation service |
+
+**Demo Command**:
+```bash
+# These should work WITHOUT a token
+curl http://127.0.0.1:$KONG_PORT/health   # ✅ Works
+curl http://127.0.0.1:$KONG_PORT/verify   # ✅ Works
+curl -X POST http://127.0.0.1:$KONG_PORT/login -d '...'  # ✅ Works
+
+# This should REQUIRE a token
+curl http://127.0.0.1:$KONG_PORT/users    # ❌ 401 Unauthorized
+```
+
+**Business Benefit**:
+- ✅ Flexible security policies
+- ✅ Proper system integration
+- ✅ User-friendly authentication flow
+
+---
+
+### Test Scenario 8: IP Whitelisting
+
+**Purpose**: Allow only trusted IP addresses to access the API.
+
+**Why It Matters**:
+- Restricts access to known networks
+- Blocks traffic from unknown sources
+- Defense in depth strategy
+
+**Configuration** (in `kong.yaml`):
+```yaml
+plugins:
+  - name: ip-restriction
+    config:
+      allow:
+        - 127.0.0.1           # Localhost
+        - 10.0.0.0/8          # Kubernetes pods
+        - 172.16.0.0/12       # Docker networks
+        - 192.168.0.0/16      # Private networks
+```
+
+**Demo Command**:
+```bash
+# Check current whitelist
+kubectl get configmap kong-declarative-config -n api-platform -o yaml | grep -A10 "ip-restriction"
+```
+
+**Testing IP Blocking**:
+1. Remove `127.0.0.1` and `10.0.0.0/8` from whitelist
+2. Redeploy Kong
+3. Try to access API → Should get `403 Forbidden`
+
+**Business Benefit**:
+- ✅ Network-level security
+- ✅ Block malicious IPs
+- ✅ Compliance requirements
+- ✅ Zero-trust architecture
+
+---
+
+### Test Scenario 9-10: Error Handling
+
+**Purpose**: Verify proper error responses for invalid requests.
+
+**Test 9 - Invalid Credentials**:
+```bash
+curl -X POST http://127.0.0.1:$KONG_PORT/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"wrongpassword"}'
+```
+**Expected**: `401 Unauthorized - Invalid credentials`
+
+**Test 10 - Missing Fields**:
+```bash
+curl -X POST http://127.0.0.1:$KONG_PORT/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin"}'
+```
+**Expected**: `400 Bad Request - Missing required fields`
+
+**Business Benefit**:
+- ✅ Clear error messages
+- ✅ Debugging support
+- ✅ Client-friendly API
+
+---
+
+### Test Scenario 11-12: Kong Headers & Request Tracing
+
+**Purpose**: Verify custom headers are injected for observability.
+
+**Demo Command**:
+```bash
+curl -I http://127.0.0.1:$KONG_PORT/health
+```
+
+**Expected Headers**:
+```
+X-Kong-Request-Id: abc-123-def-456
+X-Kong-Response-Latency: 5
+X-Powered-By: Kong-Gateway
+```
+
+**Business Benefit**:
+- ✅ Request tracing
+- ✅ Performance monitoring
+- ✅ Debugging support
+- ✅ API versioning
+
+---
+
+### Test Scenario 13: Custom Kong Lua Logic
+
+**Purpose**: Demonstrate custom request/response processing.
+
+**Implemented Features**:
+| Feature | Description |
+|---------|-------------|
+| Request ID | Unique ID for each request |
+| Response Timing | Latency measurement |
+| Security Headers | X-Powered-By header |
+| Structured Logging | Request details in logs |
+
+**Lua Plugin Location**:
+```
+kong/plugins/
+├── custom.lua                    # Main custom plugin
+└── custom-request-handler/
+    ├── handler.lua               # Full implementation
+    └── schema.lua                # Configuration schema
+```
+
+**Business Benefit**:
+- ✅ Custom business logic at gateway level
+- ✅ No code changes to microservice
+- ✅ Centralized request processing
+- ✅ Observability enhancement
+
+---
+
+### Test Scenario 14: SQLite Database
+
+**Purpose**: Verify user data is stored securely in SQLite.
+
+**Demo Commands**:
+```bash
+# Get pod name
+USER_POD=$(kubectl get pods -n api-platform | grep user-service | head -1 | awk '{print $1}')
+
+# Check database exists
+kubectl exec -n api-platform $USER_POD -- ls -la /app/data/
+
+# Query users
+kubectl exec -n api-platform $USER_POD -- python3 -c "
+import sqlite3
+conn = sqlite3.connect('/app/data/users.db')
+cursor = conn.cursor()
+cursor.execute('SELECT id, username, email FROM users;')
+for user in cursor.fetchall():
+    print(f'ID: {user[0]}, Username: {user[1]}, Email: {user[2]}')
+conn.close()
+"
+```
+
+**Expected Output**:
+```
+ID: 1, Username: admin, Email: admin@example.com
+ID: 2, Username: user1, Email: user1@example.com
+ID: 3, Username: user2, Email: user2@example.com
+```
+
+**Security Features**:
+- ✅ Passwords hashed with bcrypt
+- ✅ Auto-initialized at startup
+- ✅ File-based (no external database needed)
+
+---
+
+### Test Scenario 15: CrowdSec DDoS Protection
+
+**Purpose**: Demonstrate DDoS detection and IP blocking.
+
+**What is CrowdSec?**
+An open-source security engine that:
+- Detects attack patterns (brute force, DDoS)
+- Makes real-time blocking decisions
+- Shares threat intelligence with community
+
+**Demo Commands**:
+```bash
+# Set pod name
+LAPI_POD=$(kubectl get pods -n api-platform | grep crowdsec-lapi | awk '{print $1}')
+
+# 1. Check version
+kubectl exec -n api-platform $LAPI_POD -- cscli version
+
+# 2. List attack detection scenarios
+kubectl exec -n api-platform $LAPI_POD -- cscli scenarios list
+
+# 3. Ban a test IP (simulates attack detection)
+kubectl exec -n api-platform $LAPI_POD -- cscli decisions add --ip 1.2.3.4 --duration 5m --reason "Test ban" --type ban
+
+# 4. View blocked IPs
+kubectl exec -n api-platform $LAPI_POD -- cscli decisions list
+
+# 5. Remove ban
+kubectl exec -n api-platform $LAPI_POD -- cscli decisions delete --ip 1.2.3.4
+```
+
+**Why CrowdSec?**
+| Feature | CrowdSec | ModSecurity |
+|---------|----------|-------------|
+| Open Source | ✅ | ✅ |
+| Kubernetes Native | ✅ | ⚠️ |
+| Community Threat Intel | ✅ | ❌ |
+| Resource Efficient | ✅ | ❌ |
+
+**Business Benefit**:
+- ✅ DDoS protection
+- ✅ Brute force detection
+- ✅ Community threat intelligence
+- ✅ Real-time blocking
+
+---
+
+## 🎥 Demo Video Script
+
+### Introduction (1 min)
+"This is a Secure API Platform built on Kubernetes using Kong as the API Gateway. It demonstrates enterprise-grade security patterns including JWT authentication, rate limiting, IP whitelisting, and DDoS protection."
+
+### Architecture Overview (2 min)
+Show the architecture diagram and explain:
+- Client requests go through Kong Gateway
+- Kong applies security plugins (JWT, rate limiting, IP restriction)
+- Valid requests are forwarded to the User Service
+- CrowdSec monitors for attacks
+
+### Demo: Health Check (30 sec)
+```bash
+curl http://127.0.0.1:$KONG_PORT/health
+```
+"Health endpoint is public for Kubernetes probes."
+
+### Demo: Authentication Flow (2 min)
+```bash
+# Login
+curl -X POST http://127.0.0.1:$KONG_PORT/login \
+  -d '{"username":"admin","password":"admin123"}'
+
+# Access protected endpoint
+curl http://127.0.0.1:$KONG_PORT/users \
+  -H "Authorization: Bearer $TOKEN"
+```
+"JWT tokens are issued on login and required for protected endpoints."
+
+### Demo: Rate Limiting (1 min)
+```bash
+for i in {1..15}; do
+  curl -s -o /dev/null -w "%{http_code} " http://127.0.0.1:$KONG_PORT/health
+done
+```
+"After 10 requests, we get 429 Too Many Requests."
+
+### Demo: DDoS Protection (2 min)
+```bash
+# Ban an IP
+kubectl exec -n api-platform $LAPI_POD -- cscli decisions add --ip 1.2.3.4 --duration 5m --reason "Attack detected" --type ban
+
+# View bans
+kubectl exec -n api-platform $LAPI_POD -- cscli decisions list
+```
+"CrowdSec can detect and block malicious IPs in real-time."
+
+### Conclusion (30 sec)
+"This platform provides comprehensive API security with Kong Gateway, JWT authentication, rate limiting, IP whitelisting, and CrowdSec DDoS protection - all running on Kubernetes with reproducible Helm deployments."
+
+---
+
+## 📁 Project Structure
+
+```
+API-Platform-using-Kong/
+├── microservice/           # Flask User Service
+│   ├── app/
+│   │   ├── auth.py         # JWT token handling
+│   │   ├── database.py     # SQLite operations
+│   │   ├── routes.py       # API endpoints
+│   │   └── main.py         # Application entry
+│   └── Dockerfile
+├── helm/
+│   ├── user-service/       # User Service Helm chart
+│   └── kong/               # Kong Helm chart
+├── kong/
+│   ├── kong.yaml           # Declarative configuration
+│   └── plugins/            # Custom Lua plugins
+├── k8s/                    # Kubernetes manifests
+├── crowdsec/               # DDoS protection config
+├── terraform/              # Infrastructure as Code
+├── scripts/
+│   ├── setup-local.sh      # Local setup script
+│   └── test-all.sh         # Automated tests
+├── README.md               # Main documentation
+├── QUICK_START.md          # Setup guide
+├── TESTING_GUIDE.md        # Detailed test scenarios
+└── DEMO_GUIDE.md           # This file
+```
+
+---
+
+## ✅ Requirements Checklist
+
+| Requirement | Status | Implementation |
+|-------------|--------|----------------|
+| JWT Authentication | ✅ | Kong JWT plugin + Flask |
+| Authentication Bypass | ✅ | `/health`, `/login`, `/verify` |
+| Rate Limiting | ✅ | Kong rate-limiting plugin (10/min) |
+| IP Whitelisting | ✅ | Kong ip-restriction plugin |
+| DDoS Protection | ✅ | CrowdSec |
+| Kubernetes | ✅ | Deployments, Services, ConfigMaps |
+| Kong OSS | ✅ | Self-managed via Helm |
+| SQLite Database | ✅ | Local file-based, bcrypt passwords |
+| Helm Charts | ✅ | user-service, kong charts |
+| Custom Lua Logic | ✅ | Request ID, headers, logging |
+| Terraform | ✅ | Optional infrastructure code |
+
+---
+
+## 🔗 Quick Reference
+
+### Test Users
+| Username | Password |
+|----------|----------|
+| admin | admin123 |
+| user1 | password1 |
+| user2 | password2 |
+
+### API Endpoints
+| Endpoint | Method | Auth | Description |
+|----------|--------|------|-------------|
+| `/health` | GET | No | Health check |
+| `/login` | POST | No | Get JWT token |
+| `/verify` | GET | No | Verify token |
+| `/users` | GET | Yes | List users |
+
+### Kubernetes Commands
+```bash
+# Check pods
+kubectl get pods -n api-platform
+
+# View logs
+kubectl logs -l app.kubernetes.io/name=kong -n api-platform --tail=20
+
+# Restart Kong
+kubectl rollout restart deployment kong-kong -n api-platform
+```
+
+---
+
+*This guide was created to help explain the Secure API Platform for demos and presentations.*
+

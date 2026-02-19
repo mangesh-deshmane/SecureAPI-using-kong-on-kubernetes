@@ -1,0 +1,43 @@
+---
+# IP Restriction Plugin
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: ip-restriction
+  namespace: api-platform
+plugin: ip-restriction
+config:
+  allow:
+    - 127.0.0.1
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - ::1
+
+---
+# Request Transformer Plugin
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: request-transformer
+  namespace: api-platform
+plugin: request-transformer
+config:
+  add:
+    headers:
+      - X-Kong-Gateway:true
+      - X-Forwarded-Proto:http
+
+---
+# Response Transformer Plugin 
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: response-transformer
+  namespace: api-platform
+plugin: response-transformer
+config:
+  add:
+    headers:
+      - X-Powered-By:Kong Gateway
+      - X-Service:user-service

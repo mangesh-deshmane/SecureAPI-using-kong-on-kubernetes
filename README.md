@@ -1,415 +1,439 @@
 # Secure API Platform using Kong on Kubernetes
 
-A production-ready, self-managed API platform built on Kubernetes with Kong API Gateway. This project demonstrates enterprise-grade API security patterns including JWT authentication, rate limiting, IP whitelisting, and DDoS protection.
+> A production-ready API platform demonstrating enterprise security patterns with Kong Gateway, Kubernetes, JWT authentication, rate limiting, and IP whitelisting.
 
-## Table of Contents
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-326CE5?style=flat&logo=kubernetes&logoColor=white)](https://kubernetes.io/)
+[![Kong](https://img.shields.io/badge/Kong-003459?style=flat&logo=kong&logoColor=white)](https://konghq.com/)
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.0-000000?style=flat&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
+[![Helm](https://img.shields.io/badge/Helm-4.x-0F1689?style=flat&logo=helm&logoColor=white)](https://helm.sh/)
 
-- [Architecture Overview](#architecture-overview)
-- [Key Features](#key-features)
+---
+
+## 📋 Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Features](#features)
 - [Technology Stack](#technology-stack)
-- [Project Structure](#project-structure)
-- [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
-- [Detailed Setup](#detailed-setup)
+- [Deployment](#deployment)
 - [API Documentation](#api-documentation)
-- [Security Features](#security-features)
-- [Testing Guide](#testing-guide)
+- [Security](#security)
+- [Testing](#testing)
+- [Demo Guide](#demo-guide)
+- [Project Structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
 
 ---
 
-## Architecture Overview
+## Overview
 
-### High-Level Architecture
+This project implements a **secure, scalable API platform** on Kubernetes with Kong Gateway providing:
 
+- ✅ **JWT Authentication** - Application-level token validation
+- ✅ **Rate Limiting** - 10 requests/minute per IP (Kong plugin)
+- ✅ **IP Whitelisting** - Restrict access to trusted networks (Kong plugin)
+- ✅ **CORS Support** - Cross-origin resource sharing (Kong plugin)
+- ✅ **Request/Response Transformation** - Header manipulation and logging (Kong plugins)
+- ✅ **High Availability** - Multiple replicas with load balancing
+- ✅ **Helm Charts** - Declarative Kubernetes deployments
+- ✅ **Automated Testing** - Comprehensive test suites
+
+### Use Cases
+
+- **API Gateway Pattern** - Centralized entry point for microservices
+- **Security Hardening** - Multiple layers of protection (JWT, rate limiting, IP filtering)
+- **Production-Ready** - Kubernetes-native with Helm charts for reproducible deployments
+- **Learning Platform** - Demonstrates best practices for API security and Kubernetes
+
+---
+
+## Architecture
+
+### System Architecture
+
+```mermaid
+graph TB
+    subgraph Client["Client Layer"]
+        Browser[Web Browser]
+        CLI[PowerShell/cURL]
+        API[API Client]
+    end
+
+    subgraph Kubernetes["Kubernetes Cluster (api-platform namespace)"]
+        subgraph Kong["Kong Gateway (1 Pod, 2 Containers)"]
+            IC[Ingress Controller]
+            Proxy[Kong Proxy]
+            
+            subgraph Plugins["Kong Plugins (7 Active)"]
+                RateLimit[Rate Limiting<br/>10 req/min per IP]
+                IPRestrict[IP Restriction<br/>Whitelist Local Networks]
+                CORS[CORS<br/>Cross-Origin Support]
+                ReqTrans[Request Transformer<br/>Add Headers]
+                ResTrans[Response Transformer<br/>Add Headers]
+                CorrelID[Correlation ID<br/>Request Tracking]
+                SizeLimit[Request Size Limit<br/>10 MB Max]
+            end
+        end
+
+        subgraph Ingress["Ingress Resources"]
+            PublicRoute[Public Ingress<br/>/health, /login, /]
+            ProtectedRoute[Protected Ingress<br/>/users JWT Required]
+        end
+
+        subgraph UserService["User Service (2 Pods)"]
+            Flask1[Flask App 1<br/>Python 3.11]
+            Flask2[Flask App 2<br/>Python 3.11]
+            
+            subgraph Endpoints["API Endpoints"]
+                Health[GET /health]
+                Login[POST /login]
+                Users[GET /users<br/>JWT Required]
+            end
+        end
+
+        subgraph Storage["Data Layer"]
+            SQLite[(SQLite Database<br/>users.db)]
+        end
+    end
+
+    Browser --> IC
+    CLI --> IC
+    API --> IC
+    
+    IC --> Proxy
+    Proxy --> Plugins
+    Plugins --> PublicRoute
+    Plugins --> ProtectedRoute
+    
+    PublicRoute --> Flask1
+    PublicRoute --> Flask2
+    ProtectedRoute --> Flask1
+    ProtectedRoute --> Flask2
+    
+    Flask1 --> SQLite
+    Flask2 --> SQLite
+
+    style Kong fill:#003459,color:#fff
+    style UserService fill:#0066cc,color:#fff
+    style Plugins fill:#ff6b35,color:#fff
+    style Storage fill:#28a745,color:#fff
 ```
-                                    ┌─────────────────────────────────────────────────────────┐
-                                    │                    Kubernetes Cluster                    │
-                                    │                                                         │
-    ┌──────────┐                   │  ┌─────────────────────────────────────────────────┐   │
-    │  Client  │───────────────────┼─▶│              Kong API Gateway                    │   │
-    │ (Browser/│   HTTPS/HTTP      │  │  ┌─────────────────────────────────────────┐    │   │
-    │   API)   │                   │  │  │ Plugins:                                 │    │   │
-    └──────────┘                   │  │  │ • JWT Authentication                     │    │   │
-                                    │  │  │ • Rate Limiting (10 req/min per IP)     │    │   │
-                                    │  │  │ • IP Whitelisting                       │    │   │
-                                    │  │  │ • Custom Lua Plugin                     │    │   │
-                                    │  │  │ • Response Transformer                  │    │   │
-                                    │  │  └─────────────────────────────────────────┘    │   │
-                                    │  └──────────────────────┬──────────────────────────┘   │
-                                    │                         │                               │
-                                    │                         ▼                               │
-                                    │  ┌─────────────────────────────────────────────────┐   │
-                                    │  │            User Service (Flask)                 │   │
-                                    │  │  ┌─────────────────────────────────────────┐    │   │
-                                    │  │  │ Endpoints:                               │    │   │
-                                    │  │  │ • POST /login     → Authenticate         │    │   │
-                                    │  │  │ • GET  /verify    → Verify JWT           │    │   │
-                                    │  │  │ • GET  /users     → List users (JWT)     │    │   │
-                                    │  │  │ • GET  /health    → Health check         │    │   │
-                                    │  │  └─────────────────────────────────────────┘    │   │
-                                    │  │                         │                        │   │
-                                    │  │                         ▼                        │   │
-                                    │  │              ┌─────────────────┐                │   │
-                                    │  │              │  SQLite DB      │                │   │
-                                    │  │              │  (users.db)     │                │   │
-                                    │  │              └─────────────────┘                │   │
-                                    │  └─────────────────────────────────────────────────┘   │
-                                    │                                                         │
-                                    │  ┌─────────────────────────────────────────────────┐   │
-                                    │  │              CrowdSec (DDoS Protection)         │   │
-                                    │  │  • HTTP Flood Detection                         │   │
-                                    │  │  • Brute Force Prevention                       │   │
-                                    │  │  • Behavioral Analysis                          │   │
-                                    │  └─────────────────────────────────────────────────┘   │
-                                    │                                                         │
-                                    └─────────────────────────────────────────────────────────┘
-```
 
-### API Request Flow
+### Request Flow with Security Layers
 
-```
-┌──────────┐     ┌──────────────────────────────────────────────────────────────┐     ┌─────────────┐
-│  Client  │────▶│                     Kong Gateway                              │────▶│   Backend   │
-└──────────┘     │  1. IP Restriction Check                                      │     │   Service   │
-                 │  2. Rate Limiting Check                                        │     └─────────────┘
-                 │  3. JWT Validation (for protected routes)                      │
-                 │  4. Custom Lua Plugin (headers, logging)                       │
-                 │  5. Proxy to Upstream Service                                  │
-                 └──────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Kong as Kong Gateway
+    participant RateLimit as Rate Limiter
+    participant IPFilter as IP Restriction
+    participant CORS as CORS Plugin
+    participant Transform as Transformers
+    participant Service as User Service
+    participant DB as SQLite DB
+
+    Client->>Kong: HTTP Request
+    Kong->>IPFilter: 1. Check IP Whitelist
+    alt IP Not Allowed
+        IPFilter-->>Client: 403 Forbidden
+    end
+    
+    Kong->>RateLimit: 2. Check Rate Limit
+    alt Rate Limit Exceeded
+        RateLimit-->>Client: 429 Too Many Requests
+    end
+    
+    Kong->>CORS: 3. Apply CORS Headers
+    Kong->>Transform: 4. Add Custom Headers
+    Transform->>Service: 5. Forward Request
+    
+    Service->>DB: Query/Write Data
+    DB-->>Service: Result
+    
+    Service-->>Transform: Response
+    Transform-->>Kong: Add Response Headers
+    Kong-->>Client: Final Response with Headers
 ```
 
 ### JWT Authentication Flow
 
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Kong as Kong Gateway
+    participant Service as User Service
+    participant DB as Database
+
+    Note over Client,DB: Login Flow (Public Endpoint)
+    Client->>Kong: POST /login<br/>{username, password}
+    Kong->>Service: Forward Request
+    Service->>DB: Verify Credentials
+    DB-->>Service: User Found
+    Service->>Service: Generate JWT Token<br/>(24h expiry)
+    Service-->>Kong: {token: "eyJhbGc..."}
+    Kong-->>Client: JWT Token
+
+    Note over Client,DB: Protected Endpoint Access
+    Client->>Kong: GET /users<br/>Authorization: Bearer <token>
+    Kong->>Service: Forward with Token
+    Service->>Service: Validate JWT<br/>- Check signature<br/>- Check expiry<br/>- Extract user info
+    alt JWT Valid
+        Service->>DB: Fetch Users
+        DB-->>Service: User List
+        Service-->>Kong: 200 OK + User Data
+        Kong-->>Client: User List
+    else JWT Invalid/Expired
+        Service-->>Kong: 401 Unauthorized
+        Kong-->>Client: 401 Unauthorized
+    end
 ```
-┌──────────┐          ┌───────────────┐          ┌─────────────────┐
-│  Client  │          │  Kong Gateway │          │  User Service   │
-└────┬─────┘          └───────┬───────┘          └────────┬────────┘
-     │                        │                           │
-     │  1. POST /login        │                           │
-     │  {username, password}  │                           │
-     │───────────────────────▶│                           │
-     │                        │  2. Forward to service    │
-     │                        │──────────────────────────▶│
-     │                        │                           │
-     │                        │                           │ 3. Validate credentials
-     │                        │                           │    against SQLite DB
-     │                        │                           │
-     │                        │  4. Return JWT token      │
-     │                        │◀──────────────────────────│
-     │  5. JWT Token          │                           │
-     │◀───────────────────────│                           │
-     │                        │                           │
-     │  6. GET /users         │                           │
-     │  Authorization: Bearer │                           │
-     │───────────────────────▶│                           │
-     │                        │ 7. Validate JWT           │
-     │                        │    (Kong JWT Plugin)      │
-     │                        │                           │
-     │                        │ 8. Forward if valid       │
-     │                        │──────────────────────────▶│
-     │                        │                           │
-     │                        │ 9. Return user list       │
-     │                        │◀──────────────────────────│
-     │  10. Response          │                           │
-     │◀───────────────────────│                           │
-     │                        │                           │
-```
-
-### Authentication Bypass Strategy
-
-Certain routes are configured to bypass JWT authentication:
-
-| Endpoint | Method | Authentication | Reason |
-|----------|--------|----------------|--------|
-| `/health` | GET | **Bypassed** | Kubernetes probes, monitoring |
-| `/verify` | GET | **Bypassed** | Token validation utility |
-| `/login` | POST | **Bypassed** | Authentication endpoint |
-| `/` | GET | **Bypassed** | Service info |
-| `/users` | GET | **Required** | Protected user data |
-
-Kong implements this by only applying the JWT plugin to routes tagged as "protected".
 
 ---
 
-## Key Features
+## Features
 
-- ✅ **JWT Authentication**: Secure token-based authentication
-- ✅ **Rate Limiting**: 10 requests per minute per IP
-- ✅ **IP Whitelisting**: Configurable CIDR-based access control
-- ✅ **DDoS Protection**: CrowdSec integration with behavioral analysis
-- ✅ **Custom Lua Plugin**: Request/response transformation and logging
-- ✅ **Helm Charts**: Parameterized, reusable deployments
-- ✅ **Terraform IaC**: Infrastructure as Code for Kubernetes resources
-- ✅ **SQLite Database**: Self-managed, file-based persistence
+### ✅ Security Features
+
+| Feature | Implementation | Configuration |
+|---------|---------------|---------------|
+| **JWT Authentication** | Application-level JWT validation | User service validates tokens |
+| **Rate Limiting** | Kong plugin | 10 requests/minute per IP |
+| **IP Whitelisting** | Kong plugin | 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 |
+| **CORS** | Kong plugin | Configured origins, methods, headers |
+| **Request Size Limiting** | Kong plugin | 10 MB maximum payload |
+| **Password Hashing** | Werkzeug (PBKDF2-SHA256) | Secure password storage |
+| **Correlation ID** | Kong plugin | Request tracking across services |
+
+### ✅ Infrastructure Features
+
+| Feature | Technology | Description |
+|---------|-----------|-------------|
+| **Container Orchestration** | Kubernetes | Docker Desktop / Minikube / Kind |
+| **API Gateway** | Kong 3.9 | Ingress Controller mode |
+| **Package Management** | Helm 4.x | Declarative deployments |
+| **Service Mesh Ready** | Kubernetes Services | Load balancing, service discovery |
+| **High Availability** | 2 replicas | Automatic pod recovery |
+| **Health Checks** | Kubernetes probes | Liveness and readiness checks |
+
+### ✅ Observability
+
+| Feature | Implementation | Endpoint |
+|---------|---------------|----------|
+| **Health Checks** | GET /health | Service status monitoring |
+| **Structured Logging** | JSON logs | Application logs |
+| **Request Tracking** | X-Request-ID headers | Correlation across services |
+| **Kong Metrics** | Kong Admin API | Gateway performance metrics |
 
 ---
 
 ## Technology Stack
 
-| Component | Technology | Purpose |
-|-----------|------------|---------|
-| API Gateway | Kong OSS 3.4 | Traffic management, security |
-| Microservice | Python Flask | REST API implementation |
-| Database | SQLite | User data persistence |
-| Container Runtime | Docker | Application containerization |
-| Orchestration | Kubernetes | Container orchestration |
-| Package Manager | Helm | Kubernetes package management |
-| IaC | Terraform | Infrastructure provisioning |
-| DDoS Protection | CrowdSec | Threat detection and prevention |
+### Core Technologies
 
----
+| Component | Version | Purpose |
+|-----------|---------|---------|
+| **Python** | 3.11 | Application runtime |
+| **Flask** | 3.0.0 | Web framework |
+| **Kong Gateway** | 3.9 | API Gateway (Ingress Controller mode) |
+| **Kubernetes** | 1.28+ | Container orchestration |
+| **Helm** | 4.x | Package manager |
+| **Docker** | 20.10+ | Containerization |
+| **SQLite** | 3.x | Embedded database |
 
-## Project Structure
+### Python Dependencies
 
 ```
-.
-├── microservice/                 # User Service Microservice
-│   ├── app/
-│   │   ├── __init__.py
-│   │   ├── config.py            # Configuration management
-│   │   ├── database.py          # SQLite operations
-│   │   ├── auth.py              # JWT authentication
-│   │   ├── routes.py            # API endpoints
-│   │   └── main.py              # Application entry point
-│   ├── Dockerfile               # Container definition
-│   ├── .dockerignore
-│   └── requirements.txt         # Python dependencies
-│
-├── helm/                        # Helm Charts
-│   ├── user-service/            # User Service chart
-│   │   ├── Chart.yaml
-│   │   ├── values.yaml
-│   │   └── templates/
-│   │       ├── _helpers.tpl
-│   │       ├── deployment.yaml
-│   │       ├── service.yaml
-│   │       ├── secret.yaml
-│   │       ├── configmap.yaml
-│   │       ├── pvc.yaml
-│   │       ├── serviceaccount.yaml
-│   │       └── hpa.yaml
-│   │
-│   └── kong/                    # Kong configuration chart
-│       ├── Chart.yaml
-│       ├── values.yaml
-│       └── templates/
-│           ├── kong-configmap.yaml
-│           └── kong-plugins-configmap.yaml
-│
-├── kong/                        # Kong Configuration
-│   ├── kong.yaml               # Declarative configuration
-│   └── plugins/
-│       ├── custom.lua          # Simplified custom plugin
-│       └── custom-request-handler/
-│           ├── handler.lua     # Full plugin implementation
-│           └── schema.lua      # Plugin schema
-│
-├── k8s/                        # Kubernetes Manifests
-│   ├── namespace.yaml
-│   ├── deployment.yaml         # Complete deployment
-│   └── user-service-deployment.yaml
-│
-├── crowdsec/                   # DDoS Protection
-│   ├── README.md              # CrowdSec documentation
-│   ├── crowdsec-deployment.yaml
-│   └── helm-values.yaml
-│
-├── terraform/                  # Infrastructure as Code
-│   ├── main.tf                # Main configuration
-│   ├── variables.tf           # Variable definitions
-│   ├── helm.tf                # Helm releases
-│   └── terraform.tfvars.example
-│
-├── README.md                  # This file
-└── ai-usage.md               # AI tool usage documentation
+Flask==3.0.0
+Flask-CORS==4.0.0
+PyJWT==2.8.0
+cryptography==41.0.7
+werkzeug==3.0.1
 ```
 
----
+### Kubernetes Resources Deployed
 
-## Prerequisites
+**Namespace:** `api-platform`
 
-### Required Tools
+**Deployments:**
+- kong-kong (1 replica, 2 containers: ingress-controller + proxy)
+- user-service (2 replicas, 1 container each)
 
-| Tool | Version | Installation |
-|------|---------|--------------|
-| Docker | 20.10+ | [Install Docker](https://docs.docker.com/get-docker/) |
-| kubectl | 1.25+ | [Install kubectl](https://kubernetes.io/docs/tasks/tools/) |
-| Helm | 3.12+ | [Install Helm](https://helm.sh/docs/intro/install/) |
-| Terraform | 1.0+ | [Install Terraform](https://developer.hashicorp.com/terraform/downloads) |
+**Services:**
+- kong-kong-proxy (LoadBalancer, port 80)
+- user-service (ClusterIP, port 80)
 
-### Kubernetes Cluster Options
+**Ingress:**
+- user-service-public (/health, /login, /)
+- user-service-protected (/users with all security plugins)
 
-Choose one of the following:
-
-1. **Local Development**
-   - [Minikube](https://minikube.sigs.k8s.io/docs/start/)
-   - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-   - [Kind](https://kind.sigs.k8s.io/)
-   - [k3s](https://k3s.io/)
-
-2. **Cloud Providers**
-   - Amazon EKS
-   - Google GKE
-   - Azure AKS
+**KongPlugins:** 7 active plugins (rate-limiting, ip-restriction, cors, request-transformer, response-transformer, correlation-id, request-size-limiting)
 
 ---
 
 ## Quick Start
 
-### 1. Clone the Repository
+### Prerequisites
+
+| Tool | Version | Check Command | Install |
+|------|---------|---------------|---------|
+| Docker | 20.10+ | `docker --version` | [Install Docker](https://docs.docker.com/get-docker/) |
+| Kubernetes | 1.28+ | `kubectl version` | Docker Desktop / Minikube / Kind |
+| Helm | 4.x | `helm version` | [Install Helm](https://helm.sh/docs/intro/install/) |
+
+### 1. Clone Repository
 
 ```bash
-git clone https://github.com/your-org/API-Platform-using-Kong.git
-cd API-Platform-using-Kong
+git clone <repository-url>
+cd SecureAPI-using-kong-on-kubernetes
 ```
 
-### 2. Start a Local Kubernetes Cluster
+### 2. Build Application
 
-```bash
-# Using Minikube
-minikube start --memory=4096 --cpus=2
-
-# Or using Kind
-kind create cluster --name api-platform
-```
-
-### 3. Build the Microservice Image
-
-```bash
+```powershell
+# PowerShell (Windows)
 cd microservice
-
-# For Minikube: Use Minikube's Docker daemon
-eval $(minikube docker-env)
-
-# Build the image
 docker build -t user-service:latest .
+cd ..
 ```
 
-### 4. Deploy Using Helm
+### 3. Deploy to Kubernetes
 
-```bash
+```powershell
 # Create namespace
 kubectl create namespace api-platform
 
-# Install User Service
-helm install user-service ./helm/user-service -n api-platform
+# Deploy user-service
+helm upgrade --install user-service ./helm/user-service -n api-platform --wait
 
-# Install Kong (using official chart)
+# Add Kong Helm repository
 helm repo add kong https://charts.konghq.com
-helm install kong kong/kong -n api-platform \
-  --set env.database=off \
-  --set proxy.type=NodePort
+helm repo update
+
+# Deploy Kong Gateway (Ingress Controller mode)
+helm upgrade --install kong kong/kong -n api-platform -f helm/kong/values.yaml --wait
+
+# Apply Kong plugins
+kubectl apply -f kong/kong-plugins-safe.yaml
+kubectl apply -f kong/kong-plugins-transformers.yaml
+
+# Apply Ingress resources
+kubectl apply -f kong/user-service-ingress-simple.yaml
 ```
 
-### 5. Verify Deployment
+### 4. Verify Deployment
 
-```bash
-# Check pods
+```powershell
+# Check all pods are running
 kubectl get pods -n api-platform
 
-# Get Kong proxy URL
-minikube service kong-kong-proxy -n api-platform --url
+# Expected output:
+# NAME                            READY   STATUS    RESTARTS   AGE
+# kong-kong-7f666c78cd-xxxxx      2/2     Running   0          2m
+# user-service-7645b47cbc-xxxxx   1/1     Running   0          3m
+# user-service-7645b47cbc-xxxxx   1/1     Running   0          3m
 ```
 
-### 6. Test the API
+### 5. Test API
 
-```bash
-# Set the Kong URL
-export KONG_URL=$(minikube service kong-kong-proxy -n api-platform --url | head -1)
-
+```powershell
 # Health check
-curl $KONG_URL/health
+Invoke-RestMethod http://localhost/health
 
 # Login
-curl -X POST $KONG_URL/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "admin123"}'
+$login = Invoke-RestMethod -Uri http://localhost/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"admin","password":"admin123"}'
 
-# Use the token for protected routes
-export TOKEN="<token-from-login>"
-curl $KONG_URL/users -H "Authorization: Bearer $TOKEN"
+# Access protected endpoint
+$headers = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod -Uri http://localhost/users -Headers $headers
 ```
+
+**📖 Detailed Guides:**
+- **[DEMO_GUIDE.md](DEMO_GUIDE.md)** - Step-by-step demo script with architecture diagrams
+- **[QUICK_START.md](QUICK_START.md)** - Quick start guide (Docker or Kubernetes)
+- **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** - Complete troubleshooting guide
 
 ---
 
-## Detailed Setup
+## Deployment
 
-### Option A: Using Terraform
+### Deployment Architecture
 
-```bash
-cd terraform
+**Kubernetes Cluster:** `api-platform` namespace
 
-# Initialize Terraform
-terraform init
+**Components:**
+1. **Kong Gateway**: 1 pod with ingress-controller + proxy containers
+2. **User Service**: 2 pods for high availability
+3. **Kong Plugins**: 7 active plugins for security and transformation
+4. **Ingress Resources**: 2 Ingress (public + protected routes)
 
-# Copy and customize variables
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your settings
+### Files Overview
 
-# Preview changes
-terraform plan
+| File | Purpose |
+|------|---------|
+| `helm/kong/values.yaml` | Kong configuration (Ingress Controller mode) |
+| `kong/kong-plugins-safe.yaml` | Safe plugins (CORS, rate limiting, etc.) |
+| `kong/kong-plugins-transformers.yaml` | Transformer plugins |
+| `kong/user-service-ingress-simple.yaml` | Ingress resources with plugin annotations |
 
-# Apply infrastructure
-terraform apply
-```
-
-### Option B: Using Raw Kubernetes Manifests
-
-```bash
-# Apply all resources
-kubectl apply -f k8s/deployment.yaml
-
-# Apply Kong configuration
-kubectl apply -f kong/
-```
-
-### Option C: Step-by-Step Helm Installation
-
-```bash
-# 1. Create namespace
-kubectl create namespace api-platform
-
-# 2. Deploy User Service
-helm install user-service ./helm/user-service \
-  -n api-platform \
-  --set secrets.jwtSecretKey="your-production-secret" \
-  --set replicaCount=2
-
-# 3. Deploy Kong with configuration
-helm install kong kong/kong -n api-platform \
-  -f ./helm/kong/values.yaml
-
-# 4. (Optional) Deploy CrowdSec
-helm repo add crowdsec https://crowdsecurity.github.io/helm-charts
-helm install crowdsec crowdsec/crowdsec \
-  -n api-platform \
-  -f ./crowdsec/helm-values.yaml
-```
+**Note:** Kong operates in **Ingress Controller mode** (not declarative DB-less mode). Configuration is done via KongPlugin CRDs and Ingress resources.
 
 ---
 
 ## API Documentation
 
-### Authentication Endpoints
+### Base URL
 
-#### POST /login
-Authenticate a user and receive a JWT token.
+- **Local**: `http://localhost` (Kong proxy on port 80)
+- **Kubernetes**: Kong proxy service LoadBalancer IP
+
+### Endpoints
+
+#### 1. Health Check ✅ Public
+
+**Endpoint:** `GET /health`  
+**Authentication:** None  
+**Kong Plugins:** rate-limiting, ip-restriction, cors, request-transformer, response-transformer, correlation-id, request-size-limiting
+
+**Response:**
+```json
+{
+  "status": "healthy",
+  "service": "user-service",
+  "version": "1.0.0",
+  "components": {
+    "database": "ok"
+  }
+}
+```
+
+**Example:**
+```powershell
+Invoke-RestMethod http://localhost/health
+```
+
+#### 2. Login ✅ Public
+
+**Endpoint:** `POST /login`  
+**Authentication:** None  
+**Kong Plugins:** rate-limiting, ip-restriction, cors, request-transformer, response-transformer, correlation-id, request-size-limiting
 
 **Request:**
-```bash
-curl -X POST http://localhost:8000/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "admin",
-    "password": "admin123"
-  }'
+```json
+{
+  "username": "admin",
+  "password": "admin123"
+}
 ```
 
 **Response:**
 ```json
 {
-  "message": "Login successful",
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "user": {
     "id": 1,
@@ -419,74 +443,49 @@ curl -X POST http://localhost:8000/login \
 }
 ```
 
-#### GET /verify
-Verify a JWT token's validity.
+**Example:**
+```powershell
+$login = Invoke-RestMethod -Uri http://localhost/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"admin","password":"admin123"}'
+$login.token
+```
 
-**Request:**
-```bash
-curl "http://localhost:8000/verify?token=eyJhbGciOiJIUzI1NiIs..."
+#### 3. List Users 🔒 Protected
+
+**Endpoint:** `GET /users`  
+**Authentication:** Bearer token (required)  
+**Kong Plugins:** rate-limiting, ip-restriction, cors, request-transformer, response-transformer, correlation-id, request-size-limiting
+
+**Headers:**
+```
+Authorization: Bearer <token>
 ```
 
 **Response:**
 ```json
 {
-  "valid": true,
-  "payload": {
-    "user_id": "1",
-    "username": "admin",
-    "issued_at": "2024-01-15T10:30:00Z",
-    "expires_at": "2024-01-16T10:30:00Z"
-  }
-}
-```
-
-### Protected Endpoints
-
-#### GET /users
-List all users (requires JWT authentication).
-
-**Request:**
-```bash
-curl http://localhost:8000/users \
-  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..."
-```
-
-**Response:**
-```json
-{
+  "total": 3,
   "users": [
     {
       "id": 1,
       "username": "admin",
       "email": "admin@example.com",
-      "created_at": "2024-01-15T10:00:00"
+      "created_at": "2026-02-19 10:00:00"
     }
   ],
-  "total": 1,
   "requested_by": "admin"
 }
 ```
 
-### Public Endpoints
-
-#### GET /health
-Health check endpoint for monitoring.
-
-**Request:**
-```bash
-curl http://localhost:8000/health
+**Example:**
+```powershell
+$headers = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod -Uri http://localhost/users -Headers $headers
 ```
 
-**Response:**
-```json
-{
-  "status": "healthy",
-  "service": "user-service",
-  "version": "1.0.0"
-}
-```
-
-### Default Test Users
+### Test Users
 
 | Username | Password | Email |
 |----------|----------|-------|
@@ -496,252 +495,255 @@ curl http://localhost:8000/health
 
 ---
 
-## Security Features
+## Security
 
-### 1. Rate Limiting
+### Security Architecture
 
-Kong enforces rate limiting at the gateway level:
-- **Limit**: 10 requests per minute per IP
-- **Policy**: Local (in-memory)
-- **Response when exceeded**: HTTP 429
-
-**Testing Rate Limiting:**
-
-```bash
-# Send 15 requests rapidly
-for i in {1..15}; do
-  curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/health
-done
-
-# You should see 429 responses after the 10th request
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Layer 1: Network Security (Kong IP Restriction)             │
+│ - Whitelist: 127.0.0.1, 10.0.0.0/8, 172.16.0.0/12          │
+│ - Status: 403 Forbidden if IP not whitelisted              │
+└─────────────────────────────────────────────────────────────┘
+                             ▼
+┌─────────────────────────────────────────────────────────────┐
+│ Layer 2: Rate Limiting (Kong Rate Limiting Plugin)          │
+│ - Limit: 10 requests/minute per IP                         │
+│ - Policy: local (per-pod, in-memory)                       │
+│ - Status: 429 Too Many Requests if exceeded                │
+└─────────────────────────────────────────────────────────────┘
+                             ▼
+┌─────────────────────────────────────────────────────────────┐
+│ Layer 3: Application Authentication (JWT)                   │
+│ - Token validation (signature, expiry)                     │
+│ - Expiry: 24 hours                                         │
+│ - Algorithm: HS256                                         │
+│ - Status: 401 Unauthorized if invalid/missing              │
+└─────────────────────────────────────────────────────────────┘
+                             ▼
+┌─────────────────────────────────────────────────────────────┐
+│ Layer 4: Data Protection                                    │
+│ - Password hashing: PBKDF2-SHA256 (Werkzeug)              │
+│ - Database: SQLite with parameterized queries              │
+└─────────────────────────────────────────────────────────────┘
 ```
 
-### 2. IP Whitelisting
+### Security Implementation Details
 
-Configured allowed CIDR ranges:
-- `127.0.0.1` - Localhost
-- `10.0.0.0/8` - Kubernetes internal
-- `172.16.0.0/12` - Docker networks
-- `192.168.0.0/16` - Local networks
+#### Kong Plugins (7 Active)
 
-**Testing IP Whitelisting:**
+1. **rate-limiting**: 10 requests/minute per IP
+2. **ip-restriction**: Whitelist local networks
+3. **cors**: Cross-origin resource sharing
+4. **request-transformer**: Adds X-Kong-Gateway, X-Forwarded-Proto headers
+5. **response-transformer**: Adds X-Powered-By, X-Service headers
+6. **correlation-id**: Request tracking (X-Request-ID)
+7. **request-size-limiting**: 10 MB max payload
 
-```bash
-# From an allowed IP (should work)
-curl http://localhost:8000/health
+#### Application Security
 
-# From a blocked IP (should return 403)
-# Configure Kong to block your IP, then test
-```
+- **JWT Tokens**: HS256 signature, 24-hour expiry
+- **Password Hashing**: Werkzeug PBKDF2-SHA256
+- **SQL Injection Prevention**: Parameterized queries
+- **Environment Variables**: Secrets via Kubernetes Secrets
 
-**Modifying Allowed IPs:**
+### Known Limitations (Demo Environment)
 
-Edit `helm/kong/values.yaml`:
-```yaml
-ipRestriction:
-  config:
-    allow:
-      - 127.0.0.1
-      - 10.0.0.0/8
-      - 203.0.113.0/24  # Add your IP range
-```
-
-### 3. DDoS Protection (CrowdSec)
-
-CrowdSec provides multi-layer protection:
-
-**Detection Scenarios:**
-- HTTP Flood: 50+ requests in 10 seconds
-- API Abuse: 20+ failed requests in 1 minute
-- Slow Loris: 5+ slow connections
-
-**Testing DDoS Protection:**
-
-```bash
-# Generate flood traffic
-for i in {1..100}; do
-  curl -s http://localhost:8000/health &
-done
-wait
-
-# Check if banned
-curl http://localhost:8000/health
-# Should return 403 if CrowdSec blocked your IP
-
-# View CrowdSec decisions
-kubectl exec -it $(kubectl get pods -n api-platform -l app=crowdsec -o name) \
-  -n api-platform -- cscli decisions list
-```
-
-### 4. JWT Authentication
-
-JWT tokens include:
-- User ID (sub claim)
-- Username
-- Expiration time (24 hours default)
-- Issuer identification
-
-**Token Validation:**
-1. Kong validates signature using shared secret
-2. Kong checks expiration
-3. Application performs additional validation
+⚠️ **Rate Limiting**: Local policy (per-pod counters). Use Redis for distributed rate limiting in production.  
+⚠️ **HTTPS**: Not enabled. TLS/SSL required for production.  
+⚠️ **Database**: SQLite is for demo. Use PostgreSQL/MySQL for production.  
+⚠️ **JWT Secret**: Use strong, rotated secrets in production (not hardcoded).
 
 ---
 
-## Testing Guide
+## Testing
 
-### Complete Test Suite
+### Automated Test Suite
 
-```bash
-#!/bin/bash
-# test-api.sh
+```powershell
+# Run comprehensive tests
+.\scripts\test-kong-final.ps1
 
-KONG_URL=${KONG_URL:-"http://localhost:8000"}
+# Expected output:
+# ✅ Health endpoint working
+# ✅ Login/JWT working
+# ✅ Protected endpoint requires auth
+# ✅ CORS headers present
+# ✅ Kong headers present
+# ✅ Kong plugins configured
+# ✅ All 10 tests PASSED
+```
 
-echo "=== Testing API Platform ==="
+### Manual Testing
 
-# 1. Health Check
-echo -e "\n1. Health Check"
-curl -s $KONG_URL/health | jq
+```powershell
+# 1. Health check
+Invoke-RestMethod http://localhost/health
 
 # 2. Login
-echo -e "\n2. Login Test"
-TOKEN=$(curl -s -X POST $KONG_URL/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "admin123"}' | jq -r '.token')
-echo "Token received: ${TOKEN:0:50}..."
+$login = Invoke-RestMethod -Uri http://localhost/login `
+  -Method POST `
+  -ContentType "application/json" `
+  -Body '{"username":"admin","password":"admin123"}'
 
-# 3. Token Verification
-echo -e "\n3. Token Verification"
-curl -s "$KONG_URL/verify?token=$TOKEN" | jq
+# 3. Test unauthorized access (should fail)
+try {
+    Invoke-RestMethod http://localhost/users
+} catch {
+    Write-Host "✅ Correctly blocked unauthorized access" -ForegroundColor Green
+}
 
-# 4. Protected Route (with token)
-echo -e "\n4. Get Users (authenticated)"
-curl -s $KONG_URL/users -H "Authorization: Bearer $TOKEN" | jq
+# 4. Test authorized access (should succeed)
+$headers = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod -Uri http://localhost/users -Headers $headers
 
-# 5. Protected Route (without token)
-echo -e "\n5. Get Users (unauthenticated)"
-curl -s -w "\nHTTP Status: %{http_code}\n" $KONG_URL/users
-
-# 6. Rate Limiting Test
-echo -e "\n6. Rate Limiting Test (sending 15 requests)"
-for i in {1..15}; do
-  STATUS=$(curl -s -o /dev/null -w "%{http_code}" $KONG_URL/health)
-  echo "Request $i: $STATUS"
-done
-
-# 7. Invalid Login
-echo -e "\n7. Invalid Login Test"
-curl -s -X POST $KONG_URL/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "wrongpassword"}' | jq
-
-echo -e "\n=== Testing Complete ==="
+# 5. Test Kong headers
+$response = Invoke-WebRequest http://localhost/health -UseBasicParsing
+$response.Headers | Where-Object { $_.Key -like 'X-*' }
 ```
 
-### Individual Tests
+**Complete Testing Guide:** [TESTING_GUIDE.md](TESTING_GUIDE.md)
 
-**Test JWT Protected Routes:**
-```bash
-# Without token (should fail)
-curl http://localhost:8000/users
-# Expected: 401 Unauthorized
+---
 
-# With invalid token
-curl http://localhost:8000/users -H "Authorization: Bearer invalid"
-# Expected: 401 Unauthorized
+## Demo Guide
 
-# With valid token (should succeed)
-curl http://localhost:8000/users -H "Authorization: Bearer $TOKEN"
-# Expected: 200 OK with user list
+See **[DEMO_GUIDE.md](DEMO_GUIDE.md)** for complete demo script with:
+- Architecture diagrams
+- Step-by-step demo flow
+- Expected outputs
+- Recording tips
+
+### Quick Demo Commands
+
+```powershell
+# 1. Show infrastructure
+kubectl get all -n api-platform
+
+# 2. Show Kong plugins
+kubectl get kongplugins -n api-platform
+
+# 3. Test public endpoint
+Invoke-RestMethod http://localhost/health
+
+# 4. Test protected endpoint (blocked)
+Invoke-RestMethod http://localhost/users  # Should return 401
+
+# 5. Login and get token
+$login = Invoke-RestMethod -Uri http://localhost/login -Method POST -ContentType "application/json" -Body '{"username":"admin","password":"admin123"}'
+
+# 6. Access protected endpoint (allowed)
+$headers = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod -Uri http://localhost/users -Headers $headers
 ```
 
-**Test Rate Limiting:**
-```bash
-# Install hey for load testing
-# brew install hey (macOS) or go install github.com/rakyll/hey@latest
+---
 
-# Send 50 requests in 10 seconds
-hey -n 50 -c 10 http://localhost:8000/health
+## Project Structure
 
-# Check rate limit headers
-curl -v http://localhost:8000/health 2>&1 | grep -i ratelimit
+```
+SecureAPI-using-kong-on-kubernetes/
+├── microservice/                      # Flask application
+│   ├── app/
+│   │   ├── __init__.py               # App initialization
+│   │   ├── auth.py                   # JWT authentication
+│   │   ├── config.py                 # Configuration
+│   │   ├── database.py               # SQLite database
+│   │   ├── main.py                   # Flask app entry
+│   │   └── routes.py                 # API endpoints
+│   ├── Dockerfile                    # Container image
+│   └── requirements.txt              # Python dependencies
+│
+├── helm/                              # Helm charts
+│   ├── user-service/                 # User service chart
+│   │   ├── Chart.yaml
+│   │   ├── values.yaml
+│   │   └── templates/                # K8s manifests
+│   └── kong/                         # Kong values
+│       ├── Chart.yaml
+│       └── values.yaml               # Ingress Controller config
+│
+├── kong/                              # Kong configuration
+│   ├── kong-plugins-safe.yaml        # Safe plugins
+│   ├── kong-plugins-transformers.yaml # Transformers
+│   ├── kong-jwt.yaml                 # JWT plugin (not used)
+│   └── user-service-ingress-simple.yaml # Ingress resources
+│
+├── k8s/                               # Kubernetes manifests
+│   ├── namespace.yaml
+│   ├── deployment.yaml
+│   └── user-service-deployment.yaml
+│
+├── scripts/                           # Automation scripts
+│   ├── setup-local.sh                # Setup (Linux/Mac)
+│   ├── test-all.sh                   # Tests (Linux/Mac)
+│   └── test-kong-final.ps1           # Tests (Windows)
+│
+├── terraform/                         # Infrastructure as Code
+│   ├── main.tf
+│   ├── variables.tf
+│   └── helm.tf
+│
+├── Documentation Files
+├── README.md                          # This file
+├── DEMO_GUIDE.md                     # Demo instructions
+├── QUICK_START.md                    # Quick start guide
+├── TESTING_GUIDE.md                  # Testing documentation
+├── TROUBLESHOOTING.md                # Troubleshooting guide
+└── ai-usage.md                       # AI usage documentation
 ```
 
 ---
 
 ## Troubleshooting
 
-### Common Issues
+See **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** for complete troubleshooting guide.
 
-#### Pods Not Starting
+### Quick Fixes
 
-```bash
-# Check pod status
-kubectl get pods -n api-platform
+**Kong Pods Not Ready:**
+```powershell
+# Check logs
+kubectl logs -l app.kubernetes.io/name=kong -n api-platform -c proxy --tail=50
 
-# View pod events
-kubectl describe pod <pod-name> -n api-platform
-
-# View logs
-kubectl logs <pod-name> -n api-platform
+# Common fix: Ensure no declarative config conflict
+# helm/kong/values.yaml should NOT have declarative_config environment variable
 ```
 
-#### Kong Not Routing
+**Cannot Access Kong:**
+```powershell
+# Check service
+kubectl get svc kong-kong-proxy -n api-platform
 
-```bash
-# Check Kong configuration
-kubectl exec -it <kong-pod> -n api-platform -- kong config parse /etc/kong/kong.yaml
-
-# View Kong logs
-kubectl logs <kong-pod> -n api-platform
+# Verify Kong is running
+kubectl get pods -n api-platform -l app.kubernetes.io/name=kong
 ```
 
-#### JWT Validation Failing
+**JWT Not Working:**
+```powershell
+# Check user-service logs
+kubectl logs -l app.kubernetes.io/name=user-service -n api-platform --tail=50
 
-1. Verify secret matches between Kong and microservice
-2. Check token expiration
-3. Verify token format (Bearer prefix)
-
-```bash
-# Debug JWT
-echo $TOKEN | cut -d'.' -f2 | base64 -d | jq
-```
-
-#### Rate Limiting Not Working
-
-```bash
-# Check if plugin is enabled
-kubectl exec -it <kong-pod> -n api-platform -- kong config dbless
-
-# View rate limit headers
-curl -v http://localhost:8000/health 2>&1 | grep -i x-ratelimit
-```
-
-### Logs Location
-
-```bash
-# User Service logs
-kubectl logs -l app=user-service -n api-platform
-
-# Kong logs
-kubectl logs -l app=kong -n api-platform
-
-# CrowdSec logs
-kubectl logs -l app=crowdsec -n api-platform
+# Verify secret
+kubectl get secret user-service-secret -n api-platform -o yaml
 ```
 
 ---
 
-## Contributing
+## Resources
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+- **Kong Documentation**: https://docs.konghq.com/
+- **Kubernetes Documentation**: https://kubernetes.io/docs/
+- **Helm Documentation**: https://helm.sh/docs/
+- **Flask Documentation**: https://flask.palletsprojects.com/
+- **JWT.io**: https://jwt.io/
 
 ---
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is for educational and demonstration purposes.
+
+---
+
+**Built with ❤️ for learning Kubernetes, Kong Gateway, and API security patterns**

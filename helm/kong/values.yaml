@@ -25,15 +25,13 @@ kong:
   replicaCount: 2
   
   # Database mode: postgres, cassandra, off (DB-less)
-  # We use DB-less mode for declarative configuration
+  # We use DB-less mode with Ingress Controller (no declarative config file)
   database: "off"
   
   # Environment variables for Kong
   env:
     # DB-less mode configuration
     database: "off"
-    # Path to declarative config
-    declarative_config: /kong-config/kong.yaml
     # Enable custom plugins
     plugins: bundled,custom-request-handler
     # Lua package path for custom plugins

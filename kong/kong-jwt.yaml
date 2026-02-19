@@ -1,0 +1,82 @@
+---
+# JWT Authentication Plugin
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: jwt-auth
+  namespace: api-platform
+plugin: jwt
+config:
+  uri_param_names:
+    - jwt
+  claims_to_verify:
+    - exp
+
+---
+# Kong Consumers
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: admin-user
+  namespace: api-platform
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: admin
+custom_id: admin-001
+
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: user1
+  namespace: api-platform
+  annotations:
+    kubernetes.io/ingress.class: kong
+username: user1
+custom_id: user-001
+
+---
+# JWT Credentials (Secrets)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: admin-jwt-secret
+  namespace: api-platform
+stringData:
+  kongCredType: jwt
+  key: admin-key
+  algorithm: HS256
+  secret: admin-secret-do-not-use-in-production
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: user1-jwt-secret
+  namespace: api-platform
+stringData:
+  kongCredType: jwt
+  key: user1-key
+  algorithm: HS256
+  secret: user1-secret-do-not-use-in-production
+
+---
+# Consumer Credentials Binding
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: admin-user
+  namespace: api-platform
+username: admin
+credentials:
+  - admin-jwt-secret
+
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: user1
+  namespace: api-platform
+username: user1
+credentials:
+  - user1-jwt-secret

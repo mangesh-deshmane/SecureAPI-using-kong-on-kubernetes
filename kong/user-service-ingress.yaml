@@ -1,0 +1,79 @@
+---
+# =============================================================================
+# Public Routes Ingress (No JWT Required)
+# =============================================================================
+# These routes don't require JWT authentication:
+# - /health - Health check endpoint
+# - /login - Authentication endpoint
+# - / - Root/API discovery
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: user-service-public
+  namespace: api-platform
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/preserve-host: "true"
+    # Apply global plugins (rate limiting, IP restriction, CORS, etc.)
+    konghq.com/plugins: rate-limiting,ip-restriction,cors,request-transformer,response-transformer,correlation-id,request-size-limiting
+spec:
+  ingressClassName: kong
+  rules:
+  - http:
+      paths:
+      # Health endpoint
+      - path: /health
+        pathType: Exact
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+      # Login endpoint
+      - path: /login
+        pathType: Exact
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+      # Root endpoint
+      - path: /
+        pathType: Exact
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+
+---
+# =============================================================================
+# Protected Routes Ingress (JWT Authentication Required)
+# =============================================================================
+# These routes require valid JWT token:
+# - /users - User listing endpoint
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: user-service-protected
+  namespace: api-platform
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/preserve-host: "true"
+    # Apply global plugins + JWT authentication
+    konghq.com/plugins: rate-limiting,ip-restriction,cors,request-transformer,response-transformer,correlation-id,request-size-limiting,jwt-auth
+spec:
+  ingressClassName: kong
+  rules:
+  - http:
+      paths:
+      # Users endpoint (requires JWT)
+      - path: /users
+        pathType: Prefix
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80

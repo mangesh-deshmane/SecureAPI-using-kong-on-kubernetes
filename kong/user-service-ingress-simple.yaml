@@ -1,0 +1,59 @@
+---
+# Public Ingress with all plugins except JWT
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: user-service-public
+  namespace: api-platform
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/plugins: rate-limiting,ip-restriction,cors,request-transformer,response-transformer,correlation-id,request-size-limiting
+spec:
+  ingressClassName: kong
+  rules:
+  - http:
+      paths:
+      - path: /health
+        pathType: Prefix
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+      - path: /login
+        pathType: Prefix
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
+
+---
+# Protected Ingress (without Kong JWT, app handles its own JWT)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: user-service-protected
+  namespace: api-platform
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/plugins: rate-limiting,ip-restriction,cors,request-transformer,response-transformer,correlation-id,request-size-limiting
+spec:
+  ingressClassName: kong
+  rules:
+  - http:
+      paths:
+      - path: /users
+        pathType: Prefix
+        backend:
+          service:
+            name: user-service
+            port:
+              number: 80
