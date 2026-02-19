@@ -120,13 +120,20 @@ def init_db():
             ]
             for username, email, password in sample_users:
                 password_hash = get_password_hash(password)
-                cursor.execute(
-                    'INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)',
-                    (username, email, password_hash)
-                )
-            logger.info(f"Database initialized with {len(sample_users)} sample users")
+                try:
+                    cursor.execute(
+                        'INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)',
+                        (username, email, password_hash)
+                    )
+                except sqlite3.IntegrityError:
+                    # User already exists, skip
+                    logger.debug(f"User {username} already exists, skipping")
+                    continue
+            conn.commit()
+            logger.info(f"Database initialized with sample users")
+        else:
+            logger.info(f"Database already contains {cursor.execute('SELECT COUNT(*) FROM users').fetchone()[0]} users")
         
-        conn.commit()
         logger.info(f"Database initialized at {Config.DATABASE_PATH}")
 
 
